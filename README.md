@@ -9,9 +9,9 @@ generate. Complete `starter.yaml` and the selected template sources before publi
 
 - `starter.yaml`: starter identity, enabled modes, templates, overlays,
   variants, and placeholder requirements.
-- `template/`: common neutral source files with `__PLACEHOLDER__` tokens.
+- `template/`: shared Go sources with `__PLACEHOLDER__` tokens, including `go.mod`, `cmd/cli`, `internal/cli` and vendored Cobra dependencies for offline builds.
 - `modes/standalone/overlay/`: standalone-only root files such as `.gitignore` and `.editorconfig`.
-- `modes/module/overlay/`: module-specific README and any future overrides.
+- `modes/module/overlay/`: module README, `project.json` Nx targets for Go build/test/vet and a module-scoped `.gitignore`.
 
 - `variants/`: optional overlays owned by the starter.
 - `docs/render.yaml`: request for the configured default mode.
@@ -43,6 +43,11 @@ pnpm install
 pnpm validate
 ```
 
+`pnpm validate` runs `starter-validate` and the starter render tests. The tests
+render both modes, including from the `starter-publish pack` tarball, and run
+the generated Go build, tests and vet offline. Authoring requires Go 1.27 or
+newer in addition to Node.js and pnpm.
+
 ### Default render example (module)
 
 The `docs/render.yaml` request uses the configured default mode.
@@ -63,11 +68,6 @@ folders to be created or reorganized before switching; only the root
 `starter.yaml` is active.
 A module render does not
 change the receiving workspace's package manager or lockfile.
-
-For standalone consumer projects using npm and pnpm, the template may use
-explicit `__PACKAGE_MANAGER__` and `__PACKAGE_MANAGER_VERSION__` placeholders,
-or a pnpm base template plus an npm variant overlay. The renderer does not infer
-package-manager values or create lockfiles.
 
 ## Standards and extensions
 

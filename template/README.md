@@ -2,25 +2,40 @@
 
 __PROJECT_DESCRIPTION__
 
-## Purpose
+## Requirements
 
-This project was generated from a reusable starter. Replace this section with
-the purpose and boundaries of the generated project.
+- Go 1.27 or newer.
 
-## Getting started
+The Go module vendors its dependencies, so building and testing do not need
+network access or a populated module cache.
 
-Use the toolchain and commands provided by the selected starter to install,
-validate, test, and build this project.
+## Commands
+
+```bash
+go build -o __CLI_NAME__ ./cmd/cli
+go test ./...
+go vet ./...
+```
+
+Run the built command directly:
+
+```bash
+./__CLI_NAME__
+./__CLI_NAME__ --help
+```
 
 ## Project identity
 
 - Name: `__PROJECT_NAME__`
 - Slug: `__PROJECT_SLUG__`
+- Go module: `__GO_MODULE__`
+- Executable: `__CLI_NAME__`
 
 ## Structure
 
-Document the important directories and entry points introduced by this
-starter. Keep technology-specific conventions close to the code they govern.
+- `cmd/cli/`: executable entry point.
+- `internal/cli/`: command definition and tests.
+- `vendor/`: vendored Go dependencies used for offline builds.
 
 ## Further documentation
 

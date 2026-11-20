@@ -1,0 +1,308 @@
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile} from 'node:fs/promises';
+import {dirname, join, relative, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {after, before, test} from 'node:test';
+
+const testDirectory = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(testDirectory, '..');
+const rendererCli = resolve(repoRoot, 'node_modules/@mood481/starter-renderer/dist/cli.js');
+
+let workRoot;
+let packedStarterRoot;
+let goSequence = 0;
+
+before(async () => {
+  workRoot = await mkdtemp(join(repoRoot, 'tmp', 'starter-render-test-'));
+  const packOutput = join(workRoot, 'pack');
+  run('pnpm', ['exec', 'starter-publish', 'pack', '--output', packOutput]);
+
+  const archives = (await readdir(packOutput)).filter((entry) => entry.endsWith('.tgz'));
+  assert.equal(archives.length, 1, 'starter-publish pack must create exactly one tarball');
+
+  const extractRoot = join(workRoot, 'extracted');
+  await mkdir(extractRoot, {recursive: true});
+  run('tar', ['-xzf', join(packOutput, archives[0]), '-C', extractRoot]);
+  packedStarterRoot = join(extractRoot, 'package');
+});
+
+after(async () => {
+  if (workRoot !== undefined) {
+    await rm(workRoot, {recursive: true, force: true});
+  }
+});
+
+test('standalone render from the checkout builds, tests and vets offline', async () => {
+  const output = join(workRoot, 'standalone-checkout');
+  renderStarter({
+    starterRoot: repoRoot,
+    mode: 'standalone',
+    output,
+    placeholders: standalonePlaceholders('checkout'),
+  });
+
+  await assertRenderedGoModule(output, {
+    goModule: 'example.com/checkout/cli',
+    cliName: 'checkout-cli',
+    projectName: 'checkout Project',
+  });
+  await assertNoProjectJSON(output);
+});
+
+test('the packed tarball contains the Go source and overlay inputs', async () => {
+  for (const path of [
+    'starter.yaml',
+    'template/go.mod',
+    'template/go.sum',
+    'template/cmd/cli/main.go',
+    'template/internal/cli/root.go',
+    'template/internal/cli/root_test.go',
+    'template/vendor/modules.txt',
+    'modes/module/overlay/project.json',
+    'modes/module/overlay/README.md',
+    'modes/module/overlay/.gitignore',
+    'modes/standalone/overlay/.gitignore',
+  ]) {
+    assert.ok(await exists(join(packedStarterRoot, path)), `packed starter is missing ${path}`);
+  }
+});
+
+test('standalone render from the packed tarball builds, tests and vets offline', async () => {
+  const output = join(workRoot, 'standalone-packed');
+  renderStarter({
+    starterRoot: packedStarterRoot,
+    mode: 'standalone',
+    output,
+    placeholders: standalonePlaceholders('packed'),
+  });
+
+  await assertRenderedGoModule(output, {
+    goModule: 'example.com/packed/cli',
+    cliName: 'packed-cli',
+    projectName: 'packed Project',
+  });
+  await assertNoProjectJSON(output);
+});
+
+test('module render from the packed tarball provides offline Nx targets without touching the host root', async () => {
+  const hostRoot = join(workRoot, 'nx-host');
+  const hostFiles = {
+    'package.json': JSON.stringify({
+      name: 'fixture-nx-host',
+      private: true,
+      devDependencies: {nx: '23.1.1'},
+    }, null, 2) + '\n',
+    'pnpm-workspace.yaml': 'packages:\n  - "apps/*"\n',
+    'nx.json': JSON.stringify({
+      $schema: './node_modules/nx/schemas/nx-schema.json',
+      analytics: false,
+      neverConnectToCloud: true,
+    }, null, 2) + '\n',
+    'pnpm-lock.yaml': "lockfileVersion: '9.0'\n",
+  };
+  await mkdir(hostRoot, {recursive: true});
+  for (const [name, content] of Object.entries(hostFiles)) {
+    await writeFile(join(hostRoot, name), content, 'utf8');
+  }
+
+  const goModule = 'example.com/module/cli';
+  const cliName = 'module-cli';
+  const projectSlug = 'module-example';
+  renderStarter({
+    starterRoot: packedStarterRoot,
+    mode: 'module',
+    output: hostRoot,
+    target: 'apps/example',
+    placeholders: {
+      PROJECT_NAME: 'Module Project',
+      PROJECT_SLUG: projectSlug,
+      PROJECT_DESCRIPTION: 'Module project description.',
+      GO_MODULE: goModule,
+      CLI_NAME: cliName,
+    },
+  });
+
+  for (const [name, content] of Object.entries(hostFiles)) {
+    assert.equal(await readFile(join(hostRoot, name), 'utf8'), content, `render changed host root file ${name}`);
+  }
+  assert.deepEqual(
+    (await readdir(hostRoot)).sort(),
+    ['apps', 'nx.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'],
+    'render created content outside the module target',
+  );
+  assert.deepEqual(await readdir(join(hostRoot, 'apps')), ['example']);
+
+  const moduleRoot = join(hostRoot, 'apps', 'example');
+  const goMod = await readFile(join(moduleRoot, 'go.mod'), 'utf8');
+  assert.equal(goMod.split('\n')[0], `module ${goModule}`);
+  await assertNoPlaceholders(moduleRoot);
+
+  const project = JSON.parse(await readFile(join(moduleRoot, 'project.json'), 'utf8'));
+  assert.equal(project.name, projectSlug);
+  assert.deepEqual(Object.keys(project.targets).sort(), ['build', 'test', 'vet']);
+  for (const targetName of ['build', 'test', 'vet']) {
+    const target = project.targets[targetName];
+    assert.equal(target.executor, 'nx:run-commands', `${targetName} must use nx:run-commands`);
+    assert.equal(target.options.cwd, '{projectRoot}', `${targetName} must run in the project root`);
+  }
+  assert.equal(project.targets.build.options.command, `go build -o ${cliName} ./cmd/cli`);
+  assert.equal(project.targets.test.options.command, 'go test ./...');
+  assert.equal(project.targets.vet.options.command, 'go vet ./...');
+
+  const env = createGoEnvironment('module-packed');
+  for (const targetName of ['build', 'test', 'vet']) {
+    run('sh', ['-c', project.targets[targetName].options.command], {cwd: moduleRoot, env});
+  }
+  await assertEmptyModuleCache(env);
+
+  const binary = join(moduleRoot, cliName);
+  assert.ok(await exists(binary), 'build target did not create the CLI_NAME executable');
+  const help = run(binary, ['--help']);
+  assert.match(help.stdout, new RegExp(`Usage:\\s+${escapeRegExp(cliName)}`));
+  assert.match(help.stdout, /Command-line interface for Module Project/);
+});
+
+async function assertRenderedGoModule(directory, {goModule, cliName, projectName}) {
+  const goMod = await readFile(join(directory, 'go.mod'), 'utf8');
+  assert.equal(goMod.split('\n')[0], `module ${goModule}`);
+  assert.match(goMod, /^go 1\.27$/m);
+  await assertNoPlaceholders(directory);
+
+  const env = createGoEnvironment('standalone');
+  run('go', ['test', './...'], {cwd: directory, env});
+  run('go', ['vet', './...'], {cwd: directory, env});
+  run('go', ['build', '-o', cliName, './cmd/cli'], {cwd: directory, env});
+  await assertEmptyModuleCache(env);
+
+  const binary = join(directory, cliName);
+  assert.ok(await exists(binary), 'go build did not create the CLI_NAME executable');
+  const help = run(binary, ['--help']);
+  assert.match(help.stdout, new RegExp(`Usage:\\s+${escapeRegExp(cliName)}`));
+  assert.ok(help.stdout.includes(`Command-line interface for ${projectName}`), 'help must describe the project');
+  assert.equal(run(binary, []).stdout.trim(), cliName);
+}
+
+function renderStarter({starterRoot, mode, output, target, placeholders}) {
+  const args = [
+    rendererCli,
+    '--starter', starterRoot,
+    '--mode', mode,
+    '--output', output,
+  ];
+  if (target !== undefined) {
+    args.push('--target', target);
+  }
+  for (const [key, value] of Object.entries(placeholders)) {
+    args.push('--set', `${key}=${value}`);
+  }
+  run(process.execPath, args);
+}
+
+function standalonePlaceholders(prefix) {
+  return {
+    PROJECT_NAME: `${prefix} Project`,
+    PROJECT_SLUG: `${prefix}-project`,
+    PROJECT_DESCRIPTION: `${prefix} project description.`,
+    GO_MODULE: `example.com/${prefix}/cli`,
+    CLI_NAME: `${prefix}-cli`,
+  };
+}
+
+function createGoEnvironment(label) {
+  goSequence += 1;
+  const cacheRoot = join(workRoot, `go-${label}-${goSequence}`);
+  return {
+    ...process.env,
+    GOFLAGS: '',
+    GOENV: 'off',
+    GONOSUMDB: '',
+    GOSUMDB: 'off',
+    GOPROXY: 'off',
+    GOTOOLCHAIN: 'local',
+    GOWORK: 'off',
+    GOMODCACHE: join(cacheRoot, 'modcache'),
+    GOCACHE: join(cacheRoot, 'buildcache'),
+    GOPATH: join(cacheRoot, 'gopath'),
+  };
+}
+
+async function assertEmptyModuleCache(env) {
+  assert.equal(
+    (await listFiles(env.GOMODCACHE)).length,
+    0,
+    'offline Go validation populated the module cache',
+  );
+}
+
+async function assertNoProjectJSON(directory) {
+  assert.equal(await exists(join(directory, 'project.json')), false);
+}
+
+async function assertNoPlaceholders(directory) {
+  const unresolved = [];
+  for (const filePath of await listFiles(directory)) {
+    const content = await readFile(filePath);
+    if (content.includes(0)) {
+      continue;
+    }
+    const matches = content.toString('utf8').match(/__[A-Z0-9_]+__/g);
+    if (matches !== null) {
+      unresolved.push(`${relative(directory, filePath)}: ${[...new Set(matches)].join(', ')}`);
+    }
+  }
+  assert.deepEqual(unresolved, [], `unresolved placeholders:\n${unresolved.join('\n')}`);
+}
+
+async function listFiles(directory) {
+  let entries;
+  try {
+    entries = await readdir(directory, {withFileTypes: true});
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+  const files = [];
+  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
+    const entryPath = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...await listFiles(entryPath));
+    } else if (entry.isFile()) {
+      files.push(entryPath);
+    }
+  }
+  return files;
+}
+
+async function exists(filePath) {
+  try {
+    await stat(filePath);
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return false;
+    }
+    throw error;
+  }
+}
+
+function run(command, args, {cwd = repoRoot, env = process.env} = {}) {
+  const result = spawnSync(command, args, {cwd, env, encoding: 'utf8'});
+  if (result.error) {
+    throw result.error;
+  }
+  if (result.status !== 0) {
+    throw new Error([
+      `Command failed with exit code ${result.status}: ${command} ${args.join(' ')}`,
+      result.stdout,
+      result.stderr,
+    ].filter(Boolean).join('\n'));
+  }
+  return result;
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}

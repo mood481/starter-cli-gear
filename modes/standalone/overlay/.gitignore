@@ -6,6 +6,7 @@ __pycache__/
 *.py[cod]
 
 # Build, test, and coverage output
+__CLI_NAME__
 build/
 dist/
 out/

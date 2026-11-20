@@ -11,11 +11,29 @@ requests. Shared development standards belong to `@mood481/dev-standards`.
 
 Both examples remain available for reference even if the starter enables only
 one mode. Only enabled modes can be rendered. At creation, `render.yaml`
-copies the example matching the configured `defaultMode`.
+copies the example matching the configured `defaultMode`. Every request supplies
+`PROJECT_NAME`, `PROJECT_SLUG`, `PROJECT_DESCRIPTION`, `GO_MODULE` and
+`CLI_NAME`.
 
-Request paths are relative to the YAML file: the root `docs/render.yaml`
-creates `docs/rendered/` in standalone mode, or targets a module within
-`docs/workspace/`. Create that workspace directory before module rendering.
+Request paths resolve from the starter root. The root `docs/render.yaml`
+targets `docs/workspace/apps/example` in module mode; the standalone reference
+creates `docs/rendered/`. Create the module workspace directory before rendering.
+
+## Generated Go project
+
+Both modes render the same Go module sources: `go.mod`, `cmd/cli`,
+`internal/cli` with tests, and vendored Cobra dependencies. The generated
+project builds, tests and vets with Go 1.27 or newer without downloads:
+
+```bash
+go build -o <CLI_NAME> ./cmd/cli
+go test ./...
+go vet ./...
+```
+
+In module mode, `project.json` adds `build`, `test` and `vet` Nx targets that run
+in `{projectRoot}`. The renderer does not install workspace dependencies or
+modify the receiving workspace root.
 
 ## Template layouts
 

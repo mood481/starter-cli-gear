@@ -11,6 +11,8 @@ modes:
         - PROJECT_NAME
         - PROJECT_SLUG
         - PROJECT_DESCRIPTION
+        - GO_MODULE
+        - CLI_NAME
   module:
     template:
       path: templates/module
@@ -19,5 +21,7 @@ modes:
         - PROJECT_NAME
         - PROJECT_SLUG
         - PROJECT_DESCRIPTION
+        - GO_MODULE
+        - CLI_NAME
 defaultMode: module
 

@@ -1,9 +1,11 @@
 mode: standalone
 
 paths:
-  root: rendered
+  root: docs/rendered
 
 placeholders:
   PROJECT_NAME: Example Project
   PROJECT_SLUG: example-project
   PROJECT_DESCRIPTION: Example generated project.
+  GO_MODULE: example.com/example-project/cli
+  CLI_NAME: example-project

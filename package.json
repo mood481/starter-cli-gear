@@ -14,6 +14,7 @@
         "variants/**",
         "modes/standalone/overlay/.gitignore",
         "modes/standalone/overlay/**",
+        "modes/module/overlay/.gitignore",
         "modes/module/overlay/**"
     ],
     "packageManager": "pnpm@11.25.0",
@@ -23,7 +24,8 @@
     },
     "scripts": {
         "starter:validate": "starter-validate --type starter starter.yaml",
-        "validate": "starter-validate --type starter starter.yaml"
+        "test": "node --test test/*.test.mjs",
+        "validate": "pnpm starter:validate && pnpm test"
     },
     "dependencies": {
         "@mood481/starter-renderer": "^0.5.1"

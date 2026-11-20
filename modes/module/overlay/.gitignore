@@ -1,0 +1,9 @@
+# Go build output
+__CLI_NAME__
+dist/
+tmp/
+
+# Editors and operating systems
+.idea/
+.vscode/*
+.DS_Store
