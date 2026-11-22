@@ -36,7 +36,7 @@ In module mode, `project.json` adds `build`, `test` and `vet` Nx targets that ru
 in `{projectRoot}`. The renderer does not install workspace dependencies or
 modify the receiving workspace root.
 
-Both modes also render a private npm package for the generated CLI. Its name is
+Both modes also render an npm package for the generated CLI. Its name is
 `CLI_PACKAGE_NAME`, and its version comes from the generated
 `package.json.version`. `npm run build:binaries` builds offline for
 `linux/amd64`, `linux/arm64`, `darwin/amd64` and `darwin/arm64`, embeds the
@@ -46,6 +46,12 @@ binaries under `bin/`. `npm pack --offline` produces a tarball with
 streams and exit status and rejects other platforms explicitly. The Go build
 does not require Node.js.
 
+Module renders additionally contain `.github/workflows/npm-release.yml` and
+installation instructions. The workflow is copied manually to the host root,
+runs validation on pull requests without credentials, and publishes only for a
+`PROJECT_SLUG/vX.Y.Z` tag matching `package.json.version`. The host supplies
+the registry URL and token; local build and packaging need neither.
+
 ## Template layouts
 
 Dual-mode starters use the overlay layout by default: a shared `template/`
@@ -54,6 +60,6 @@ uses one global template; `split` generates separate `templates/` trees.
 Inactive layout manifests under `docs/examples/starter.<layout>.yaml`
 are reference-only and require corresponding source directories.
 
-The generated `package.json.files` permits a basic `pnpm pack` without
-publishing automation. Publishing tools may later add other source paths or
-special-file entries as the starter evolves.
+The starter's `package.json.files` allowlist keeps the authoring package
+packable, including the module release workflow. Update it when template or
+overlay paths change.

@@ -50,10 +50,11 @@ Set the build version and revision with linker flags:
 go build -ldflags "-X __GO_MODULE__/internal/cli.version=1.2.3 -X __GO_MODULE__/internal/cli.revision=abc123" -o __CLI_NAME__ ./cmd/cli
 ```
 
-## Local npm package
+## npm package
 
-This module is also a private npm package named `__CLI_PACKAGE_NAME__`. Build
-the supported native binaries and pack it locally, without a registry:
+This module is also an npm package named `__CLI_PACKAGE_NAME__`. It is the
+generated CLI package, not the starter package `@mood481/starter-cli-go`.
+Build the supported native binaries and pack it locally, without a registry:
 
 ```bash
 npm run build:binaries
@@ -70,6 +71,44 @@ The launcher `bin/launch.mjs` selects `linux/amd64`, `linux/arm64`,
 `darwin/amd64` or `darwin/arm64` and preserves arguments, streams and exit
 status. The Go build and the generated executable still work without Node.js.
 
+## GitHub Actions npm release
+
+The module includes `.github/workflows/npm-release.yml`. Copy that file to the
+host repository's `.github/workflows/npm-release.yml`; installation is manual,
+and rendering never changes host-root files.
+
+The copied workflow uses `MODULE_PATH` to locate this module. It defaults to
+`apps/__PROJECT_SLUG__`; change it to this module's path relative to the host
+root if the render target uses a different directory.
+
+Pull requests run the Go checks, launcher tests, binary build and offline
+packaging without credentials or publication. Publication runs only for a tag
+named `__PROJECT_SLUG__/vX.Y.Z` whose `X.Y.Z` exactly matches
+`package.json.version`; other tags do not publish. Create that tag on the host
+commit that contains the intended module version. In the host repository,
+configure:
+
+- Repository variable `NPM_REGISTRY_URL`: the npm registry endpoint that
+  receives the package.
+- Repository secret `NPM_TOKEN`: a token with permission to publish
+  `__CLI_PACKAGE_NAME__` to that registry.
+
+Authentication is passed only to the final publication step. The workflow
+fails before publication when either setting is missing. No registry URL or
+token is stored in this module.
+
+Check the release guard and package locally before tagging:
+
+```bash
+npm test
+npm run build:binaries
+npm pack --offline
+npm run release:check -- __PROJECT_SLUG__/v0.1.0
+```
+
+Replace `0.1.0` with the current `package.json.version`. Actual publication is
+performed by the host repository's workflow and is outside this starter.
+
 ## Structure
 
 - `cmd/cli/`: executable entry point.
@@ -79,4 +118,6 @@ status. The Go build and the generated executable still work without Node.js.
 - `package.json`: local npm package name, version, launcher mapping and files.
 - `bin/launch.mjs`: platform launcher; native binaries are generated beside it.
 - `scripts/build-binaries.mjs`: offline four-target build with embedded metadata.
+- `scripts/check-release-tag.mjs`: guard for the module's release tag and version.
+- `.github/workflows/npm-release.yml`: workflow to copy into the host root.
 - `test/launcher.test.mjs`: launcher target resolution tests.

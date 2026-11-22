@@ -64,6 +64,7 @@ test('rendered CLI package builds four offline binaries and packs without a regi
   const manifest = JSON.parse(await readFile(join(output, 'package.json'), 'utf8'));
   assert.equal(manifest.name, placeholders.CLI_PACKAGE_NAME);
   assert.notEqual(manifest.name, '@mood481/starter-cli-go');
+  assert.equal(manifest.private, false, 'the CLI package must be publishable by the release workflow');
   assert.equal(manifest.bin[cliName], 'bin/launch.mjs');
   assert.deepEqual(manifest.files, ['bin/']);
   assert.equal(manifest.scripts.postinstall, undefined, 'the CLI package must not download binaries');
@@ -166,10 +167,12 @@ test('the packed tarball contains the Go source and overlay inputs', async () =>
     'template/package.json',
     'template/bin/launch.mjs',
     'template/scripts/build-binaries.mjs',
+    'template/scripts/check-release-tag.mjs',
     'template/test/launcher.test.mjs',
     'template/vendor/modules.txt',
     'modes/module/overlay/project.json',
     'modes/module/overlay/README.md',
+    'modes/module/overlay/.github/workflows/npm-release.yml',
     'modes/module/overlay/.gitignore',
     'modes/standalone/overlay/.gitignore',
   ]) {
@@ -248,8 +251,32 @@ test('module render from the packed tarball provides offline Nx targets without 
   assert.equal(goMod.split('\n')[0], `module ${goModule}`);
   await assertNoPlaceholders(moduleRoot);
 
+  const workflowPath = join(moduleRoot, '.github', 'workflows', 'npm-release.yml');
+  assert.ok(await exists(workflowPath), 'module render must include the release workflow');
+  const workflow = await readFile(workflowPath, 'utf8');
+  assert.match(workflow, /^on:\n  pull_request:/m);
+  assert.match(workflow, new RegExp(`- '${escapeRegExp(projectSlug)}/v\\*'`));
+  assert.match(workflow, new RegExp(`MODULE_PATH: apps/${escapeRegExp(projectSlug)}`));
+  assert.match(workflow, /working-directory: \$\{\{ env\.MODULE_PATH \}\}/);
+  assert.match(workflow, /npm run build:binaries/);
+  assert.match(workflow, /npm pack --offline/);
+  assert.match(workflow, /node scripts\/check-release-tag\.mjs/);
+  assert.match(workflow, /NPM_REGISTRY_URL/);
+  assert.match(workflow, /secrets\.NPM_TOKEN/);
+  assert.match(workflow, /npm publish/);
+
+  const moduleReadme = await readFile(join(moduleRoot, 'README.md'), 'utf8');
+  assert.match(moduleReadme, /\.github\/workflows\/npm-release\.yml/);
+  assert.match(moduleReadme, /MODULE_PATH/);
+  assert.match(moduleReadme, new RegExp(`${escapeRegExp(projectSlug)}/vX\\.Y\\.Z`));
+  assert.match(moduleReadme, /NPM_REGISTRY_URL/);
+  assert.match(moduleReadme, /NPM_TOKEN/);
+  assert.match(moduleReadme, /@mood481\/starter-cli-go/);
+  assert.match(moduleReadme, /this module's path/);
+
   const cliPackage = JSON.parse(await readFile(join(moduleRoot, 'package.json'), 'utf8'));
   assert.equal(cliPackage.name, '@example/module-cli');
+  assert.equal(cliPackage.private, false, 'the module CLI package must be publishable');
   assert.equal(cliPackage.bin[cliName], 'bin/launch.mjs');
 
   const project = JSON.parse(await readFile(join(moduleRoot, 'project.json'), 'utf8'));
@@ -268,6 +295,35 @@ test('module render from the packed tarball provides offline Nx targets without 
   for (const targetName of ['build', 'test', 'vet']) {
     run('sh', ['-c', project.targets[targetName].options.command], {cwd: moduleRoot, env});
   }
+  run('npm', ['test'], {cwd: moduleRoot, env});
+  run('npm', ['run', 'build:binaries'], {cwd: moduleRoot, env: {...env, CLI_REVISION: 'test-revision'}});
+  run('npm', ['pack', '--offline'], {cwd: moduleRoot, env: {...env, npm_config_offline: 'true'}});
+  assert.equal(
+    (await readdir(moduleRoot)).filter((entry) => entry.endsWith('.tgz')).length,
+    1,
+    'module packaging must create exactly one tarball',
+  );
+
+  const matchingRelease = run(process.execPath, [
+    'scripts/check-release-tag.mjs',
+    `${projectSlug}/v${cliPackage.version}`,
+  ], {cwd: moduleRoot, env});
+  assert.match(matchingRelease.stdout, /matches/);
+
+  const mismatchedRelease = spawnSync(process.execPath, [
+    'scripts/check-release-tag.mjs',
+    `${projectSlug}/v9.9.9`,
+  ], {cwd: moduleRoot, env, encoding: 'utf8'});
+  assert.equal(mismatchedRelease.status, 1, 'a tag with a different version must be rejected');
+  assert.match(mismatchedRelease.stderr, /does not match/);
+
+  const wrongPrefix = spawnSync(process.execPath, [
+    'scripts/check-release-tag.mjs',
+    `${projectSlug}/0.1.0`,
+  ], {cwd: moduleRoot, env, encoding: 'utf8'});
+  assert.equal(wrongPrefix.status, 1, 'a tag without the v prefix must be rejected');
+  assert.match(wrongPrefix.stderr, /tag must start with/);
+
   await assertEmptyModuleCache(env);
 
   const binary = join(moduleRoot, cliName);

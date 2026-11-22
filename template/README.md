@@ -42,8 +42,9 @@ go build -ldflags "-X __GO_MODULE__/internal/cli.version=1.2.3 -X __GO_MODULE__/
 
 ## Local npm package
 
-The package name is `__CLI_PACKAGE_NAME__`. It is private and is installed from
-a local tarball; no registry, token or publish step is involved. The package
+The package name is `__CLI_PACKAGE_NAME__`. It is installed from a local
+tarball by default; no registry, token or publish step is needed for local use.
+The module overlay adds a tag-gated GitHub Actions release workflow. The package
 contains only the launcher and prebuilt native binaries, not the Go sources.
 
 Build the four binaries offline and create the tarball:
@@ -84,6 +85,7 @@ and the built binary still work without Node.js.
 - `package.json`: local npm package name, version, launcher mapping and files.
 - `bin/launch.mjs`: platform launcher; native binaries are generated beside it.
 - `scripts/build-binaries.mjs`: offline four-target build with embedded metadata.
+- `scripts/check-release-tag.mjs`: release tag and package version guard.
 - `test/launcher.test.mjs`: launcher target resolution tests.
 
 ## Further documentation

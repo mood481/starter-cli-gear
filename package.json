@@ -15,6 +15,7 @@
         "modes/standalone/overlay/.gitignore",
         "modes/standalone/overlay/**",
         "modes/module/overlay/.gitignore",
+        "modes/module/overlay/.github/workflows/npm-release.yml",
         "modes/module/overlay/**"
     ],
     "packageManager": "pnpm@11.25.0",

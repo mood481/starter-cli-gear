@@ -1,0 +1,93 @@
+name: CLI npm release
+
+# This workflow is rendered inside the CLI module. Copy it to the host
+# repository's .github/workflows/ directory and set MODULE_PATH below to the
+# module's path relative to the host root.
+on:
+  pull_request:
+  push:
+    tags:
+      - '__PROJECT_SLUG__/v*'
+
+permissions:
+  contents: read
+
+env:
+  MODULE_PATH: apps/__PROJECT_SLUG__
+
+jobs:
+  validate:
+    name: Validate and release CLI
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: ${{ env.MODULE_PATH }}/go.mod
+          cache: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 20
+          package-manager-cache: false
+
+      - name: Build, test and pack CLI
+        working-directory: ${{ env.MODULE_PATH }}
+        env:
+          CLI_REVISION: ${{ github.sha }}
+        run: |
+          go test ./...
+          go vet ./...
+          npm test
+          npm run build:binaries
+          npm pack --offline
+
+      - name: Verify release tag
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        working-directory: ${{ env.MODULE_PATH }}
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: node scripts/check-release-tag.mjs "$RELEASE_TAG"
+
+      - name: Publish package
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        working-directory: ${{ env.MODULE_PATH }}
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_REGISTRY_URL: ${{ vars.NPM_REGISTRY_URL }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${NPM_REGISTRY_URL:-}" ]; then
+            echo "NPM_REGISTRY_URL is not configured; set the repository variable." >&2
+            exit 1
+          fi
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "NPM_TOKEN is not configured; set the repository secret." >&2
+            exit 1
+          fi
+          case "$NPM_REGISTRY_URL" in
+            http://*|https://*) ;;
+            *)
+              echo "NPM_REGISTRY_URL must be an http(s) URL." >&2
+              exit 1
+              ;;
+          esac
+
+          registry="${NPM_REGISTRY_URL%/}/"
+          shopt -s nullglob
+          tarballs=(./*.tgz)
+          shopt -u nullglob
+          if [ "${#tarballs[@]}" -ne 1 ]; then
+            echo "Expected exactly one npm tarball from the validation step." >&2
+            exit 1
+          fi
+
+          npm config set registry "$registry"
+          npm config set "//${registry#*://}:_authToken" "$NODE_AUTH_TOKEN"
+          npm publish "${tarballs[0]}" --registry "$registry" --access public
