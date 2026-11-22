@@ -56,8 +56,11 @@ test('the packed tarball contains the Go source and overlay inputs', async () =>
     'template/go.mod',
     'template/go.sum',
     'template/cmd/cli/main.go',
+    'template/internal/cli/completion.go',
+    'template/internal/cli/example.go',
     'template/internal/cli/root.go',
     'template/internal/cli/root_test.go',
+    'template/internal/cli/version.go',
     'template/vendor/modules.txt',
     'modes/module/overlay/project.json',
     'modes/module/overlay/README.md',
@@ -161,6 +164,10 @@ test('module render from the packed tarball provides offline Nx targets without 
   const help = run(binary, ['--help']);
   assert.match(help.stdout, new RegExp(`Usage:\\s+${escapeRegExp(cliName)}`));
   assert.match(help.stdout, /Command-line interface for Module Project/);
+
+  const exampleJSON = run(binary, ['example', '--json']);
+  assert.equal(exampleJSON.stdout, '{"message":"hello"}\n');
+  assert.equal(exampleJSON.stderr, '');
 });
 
 async function assertRenderedGoModule(directory, {goModule, cliName, projectName}) {
@@ -173,6 +180,14 @@ async function assertRenderedGoModule(directory, {goModule, cliName, projectName
   run('go', ['test', './...'], {cwd: directory, env});
   run('go', ['vet', './...'], {cwd: directory, env});
   run('go', ['build', '-o', cliName, './cmd/cli'], {cwd: directory, env});
+
+  const versionedBinary = join(directory, `${cliName}-versioned`);
+  run('go', [
+    'build',
+    '-o', versionedBinary,
+    '-ldflags', `-X ${goModule}/internal/cli.version=9.9.9 -X ${goModule}/internal/cli.revision=abc123`,
+    './cmd/cli',
+  ], {cwd: directory, env});
   await assertEmptyModuleCache(env);
 
   const binary = join(directory, cliName);
@@ -181,6 +196,32 @@ async function assertRenderedGoModule(directory, {goModule, cliName, projectName
   assert.match(help.stdout, new RegExp(`Usage:\\s+${escapeRegExp(cliName)}`));
   assert.ok(help.stdout.includes(`Command-line interface for ${projectName}`), 'help must describe the project');
   assert.equal(run(binary, []).stdout.trim(), cliName);
+
+  const example = run(binary, ['example']);
+  assert.equal(example.stdout, 'hello\n');
+  assert.equal(example.stderr, '');
+  const exampleJSON = run(binary, ['example', '--json']);
+  assert.equal(exampleJSON.stdout, '{"message":"hello"}\n');
+  assert.equal(exampleJSON.stderr, '');
+
+  for (const args of [['--version'], ['version']]) {
+    const version = run(versionedBinary, args);
+    assert.match(version.stdout, /9\.9\.9/);
+    assert.match(version.stdout, /abc123/);
+    assert.equal(version.stderr, '');
+  }
+
+  const completion = run(binary, ['completion', 'bash']);
+  assert.match(completion.stdout, new RegExp(escapeRegExp(cliName)));
+  assert.equal(completion.stderr, '');
+
+  const usage = spawnSync(binary, ['example', '--unknown'], {cwd: directory, env, encoding: 'utf8'});
+  if (usage.error) {
+    throw usage.error;
+  }
+  assert.equal(usage.status, 2, 'invalid usage must exit with status 2');
+  assert.equal(usage.stdout, '');
+  assert.notEqual(usage.stderr, '');
 }
 
 function renderStarter({starterRoot, mode, output, target, placeholders}) {

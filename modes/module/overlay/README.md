@@ -38,7 +38,16 @@ go test ./...
 go vet ./...
 ```
 
-Run the built command with `./__CLI_NAME__ --help`.
+Run the built command with `./__CLI_NAME__ --help`. The CLI also provides
+`version`, `example` (text or `--json`) and `completion <shell>` commands.
+Success exits `0`, invalid usage exits `2`, and execution failures exit `1`;
+diagnostics are written to stderr.
+
+Set the build version and revision with linker flags:
+
+```bash
+go build -ldflags "-X __GO_MODULE__/internal/cli.version=1.2.3 -X __GO_MODULE__/internal/cli.revision=abc123" -o __CLI_NAME__ ./cmd/cli
+```
 
 ## Structure
 

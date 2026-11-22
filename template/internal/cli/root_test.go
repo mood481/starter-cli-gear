@@ -2,38 +2,179 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
 
+var testBuild = buildInfo{version: "1.2.3", revision: "abc123"}
+
+func runCLI(args ...string) (int, string, string) {
+	var out, errOut bytes.Buffer
+	code := run(args, &out, &errOut, testBuild)
+	return code, out.String(), errOut.String()
+}
+
 func TestRootCommandHelp(t *testing.T) {
-	var out bytes.Buffer
-	cmd := NewRootCommand(&out)
-	cmd.SetOut(&out)
-	cmd.SetArgs([]string{"--help"})
-
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("execute --help: %v", err)
+	code, stdout, stderr := runCLI("--help")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
 	}
-
-	output := out.String()
-	for _, want := range []string{"__CLI_NAME__", "Command-line interface for __PROJECT_NAME__"} {
-		if !strings.Contains(output, want) {
-			t.Errorf("help output %q does not contain %q", output, want)
+	if stderr != "" {
+		t.Errorf("stderr = %q, want empty", stderr)
+	}
+	for _, want := range []string{
+		"__CLI_NAME__",
+		"Command-line interface for __PROJECT_NAME__",
+		"completion",
+		"example",
+		"version",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("help output %q does not contain %q", stdout, want)
 		}
 	}
 }
 
 func TestRootCommandRun(t *testing.T) {
-	var out bytes.Buffer
-	cmd := NewRootCommand(&out)
-	cmd.SetArgs([]string{})
-
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("execute root command: %v", err)
+	code, stdout, stderr := runCLI()
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
 	}
+	if stderr != "" {
+		t.Errorf("stderr = %q, want empty", stderr)
+	}
+	if want := "__CLI_NAME__\n"; stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+}
 
-	if got, want := strings.TrimSpace(out.String()), "__CLI_NAME__"; got != want {
-		t.Errorf("root output = %q, want %q", got, want)
+func TestVersionOutput(t *testing.T) {
+	for _, args := range [][]string{{"--version"}, {"version"}} {
+		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+			code, stdout, stderr := runCLI(args...)
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0", code)
+			}
+			if stderr != "" {
+				t.Errorf("stderr = %q, want empty", stderr)
+			}
+			for _, want := range []string{"1.2.3", "abc123"} {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("stdout = %q, want it to contain %q", stdout, want)
+				}
+			}
+		})
+	}
+}
+
+func TestExampleOutput(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "text", args: []string{"example"}, want: "hello\n"},
+		{name: "json", args: []string{"example", "--json"}, want: "{\"message\":\"hello\"}\n"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			code, stdout, stderr := runCLI(test.args...)
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0", code)
+			}
+			if stderr != "" {
+				t.Errorf("stderr = %q, want empty", stderr)
+			}
+			if stdout != test.want {
+				t.Errorf("stdout = %q, want %q", stdout, test.want)
+			}
+		})
+	}
+}
+
+func TestExampleJSONIsParseable(t *testing.T) {
+	_, stdout, _ := runCLI("example", "--json")
+
+	var payload struct {
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
+		t.Fatalf("parse JSON output %q: %v", stdout, err)
+	}
+	if payload.Message != "hello" {
+		t.Errorf("message = %q, want %q", payload.Message, "hello")
+	}
+}
+
+func TestCompletionOutput(t *testing.T) {
+	for _, shell := range completionShells {
+		t.Run(shell, func(t *testing.T) {
+			code, stdout, stderr := runCLI("completion", shell)
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0", code)
+			}
+			if stderr != "" {
+				t.Errorf("stderr = %q, want empty", stderr)
+			}
+			if !strings.Contains(stdout, "__CLI_NAME__") {
+				t.Errorf("completion output does not mention the command name")
+			}
+		})
+	}
+}
+
+func TestUsageErrors(t *testing.T) {
+	tests := [][]string{
+		{"--unknown"},
+		{"unknown"},
+		{"example", "--unknown"},
+		{"example", "extra"},
+		{"--json"},
+		{"completion"},
+		{"completion", "tcsh"},
+		{"version", "extra"},
+	}
+	for _, args := range tests {
+		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+			code, stdout, stderr := runCLI(args...)
+			if code != 2 {
+				t.Fatalf("exit code = %d, want 2", code)
+			}
+			if stdout != "" {
+				t.Errorf("stdout = %q, want empty", stdout)
+			}
+			if stderr == "" {
+				t.Error("stderr is empty, want a diagnostic")
+			}
+		})
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) {
+	return 0, errors.New("write failed")
+}
+
+func TestWriteFailureIsExecutionError(t *testing.T) {
+	tests := [][]string{
+		{},
+		{"version"},
+		{"example"},
+		{"example", "--json"},
+	}
+	for _, args := range tests {
+		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+			var errOut bytes.Buffer
+			code := run(args, failingWriter{}, &errOut, testBuild)
+			if code != 1 {
+				t.Fatalf("exit code = %d, want 1", code)
+			}
+			if !strings.Contains(errOut.String(), "write failed") {
+				t.Errorf("stderr = %q, want it to contain the write failure", errOut.String())
+			}
+		})
 	}
 }
