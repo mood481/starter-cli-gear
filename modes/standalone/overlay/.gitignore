@@ -7,6 +7,8 @@ __pycache__/
 
 # Build, test, and coverage output
 __CLI_NAME__
+bin/__CLI_NAME__-*
+*.tgz
 build/
 dist/
 out/

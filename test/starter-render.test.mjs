@@ -50,6 +50,108 @@ test('standalone render from the checkout builds, tests and vets offline', async
   await assertNoProjectJSON(output);
 });
 
+test('rendered CLI package builds four offline binaries and packs without a registry', async (t) => {
+  const output = join(workRoot, 'cli-package');
+  const placeholders = standalonePlaceholders('package');
+  renderStarter({
+    starterRoot: repoRoot,
+    mode: 'standalone',
+    output,
+    placeholders,
+  });
+
+  const cliName = placeholders.CLI_NAME;
+  const manifest = JSON.parse(await readFile(join(output, 'package.json'), 'utf8'));
+  assert.equal(manifest.name, placeholders.CLI_PACKAGE_NAME);
+  assert.notEqual(manifest.name, '@mood481/starter-cli-go');
+  assert.equal(manifest.bin[cliName], 'bin/launch.mjs');
+  assert.deepEqual(manifest.files, ['bin/']);
+  assert.equal(manifest.scripts.postinstall, undefined, 'the CLI package must not download binaries');
+
+  const env = {...createGoEnvironment('package'), CLI_REVISION: 'test-revision'};
+  run('npm', ['run', 'build:binaries'], {cwd: output, env});
+  await assertEmptyModuleCache(env);
+
+  const targets = [
+    ['linux', 'amd64'],
+    ['linux', 'arm64'],
+    ['darwin', 'amd64'],
+    ['darwin', 'arm64'],
+  ];
+  for (const [platform, arch] of targets) {
+    const binary = join(output, 'bin', `${cliName}-${platform}-${arch}`);
+    const binaryStat = await stat(binary);
+    assert.ok((binaryStat.mode & 0o111) !== 0, `${platform}/${arch} binary must be executable`);
+    const content = await readFile(binary);
+    assert.ok(content.includes(Buffer.from(manifest.version)), `${platform}/${arch} binary must embed the package version`);
+    assert.ok(content.includes(Buffer.from('test-revision')), `${platform}/${arch} binary must embed the revision`);
+  }
+
+  run('npm', ['test'], {cwd: output, env});
+
+  const hostArch = process.arch === 'x64' ? 'amd64' : process.arch;
+  const hostSupported = (process.platform === 'linux' || process.platform === 'darwin') &&
+    (hostArch === 'amd64' || hostArch === 'arm64');
+  if (!hostSupported) {
+    t.diagnostic(`launcher smoke test skipped on unsupported host ${process.platform}/${hostArch}`);
+    return;
+  }
+
+  const launch = join(output, 'bin', 'launch.mjs');
+  const help = run(launch, ['--help'], {cwd: output, env});
+  assert.match(help.stdout, new RegExp(`Usage:\\s+${escapeRegExp(cliName)}`));
+  assert.equal(help.stderr, '');
+
+  for (const args of [['--version'], ['version']]) {
+    const version = run(launch, args, {cwd: output, env});
+    assert.equal(version.stdout, `${cliName} version ${manifest.version} (test-revision)\n`);
+    assert.equal(version.stderr, '');
+  }
+
+  const example = run(launch, ['example', '--json'], {cwd: output, env});
+  assert.equal(example.stdout, '{"message":"hello"}\n');
+  assert.equal(example.stderr, '');
+
+  const usage = spawnSync(launch, ['example', '--unknown'], {cwd: output, env, encoding: 'utf8'});
+  if (usage.error) {
+    throw usage.error;
+  }
+  assert.equal(usage.status, 2, 'the launcher must preserve the CLI exit status');
+  assert.equal(usage.stdout, '');
+  assert.notEqual(usage.stderr, '');
+
+  run('npm', ['pack', '--offline'], {cwd: output, env: {...env, npm_config_offline: 'true'}});
+  const archives = (await readdir(output)).filter((entry) => entry.endsWith('.tgz'));
+  assert.equal(archives.length, 1, 'npm pack must create exactly one CLI tarball');
+  const archivePath = join(output, archives[0]);
+  const expected = [
+    'package/README.md',
+    'package/package.json',
+    'package/bin/launch.mjs',
+    ...targets.map(([platform, arch]) => `package/bin/${cliName}-${platform}-${arch}`),
+  ].sort();
+  const listing = run('tar', ['-tzf', archivePath]).stdout.trim().split('\n').sort();
+  assert.deepEqual(listing, expected, 'the CLI tarball must contain only the launcher and native binaries');
+  assert.ok(
+    !listing.some((entry) => entry.includes('go.mod') || entry.includes('/scripts/') || entry.includes('/test/')),
+    'the CLI tarball must exclude Go sources and build inputs',
+  );
+
+  const extractRoot = join(workRoot, 'cli-package-extracted');
+  await mkdir(extractRoot, {recursive: true});
+  run('tar', ['-xzf', archivePath, '-C', extractRoot]);
+  for (const entry of listing.filter((path) => path.startsWith('package/bin/'))) {
+    const extracted = join(extractRoot, entry);
+    const extractedStat = await stat(extracted);
+    assert.ok((extractedStat.mode & 0o111) !== 0, `${entry} must stay executable in the tarball`);
+  }
+
+  const packagedLaunch = join(extractRoot, 'package', 'bin', 'launch.mjs');
+  const packagedVersion = run(packagedLaunch, ['version'], {cwd: join(extractRoot, 'package'), env});
+  assert.equal(packagedVersion.stdout, `${cliName} version ${manifest.version} (test-revision)\n`);
+  assert.equal(packagedVersion.stderr, '');
+});
+
 test('the packed tarball contains the Go source and overlay inputs', async () => {
   for (const path of [
     'starter.yaml',
@@ -61,6 +163,10 @@ test('the packed tarball contains the Go source and overlay inputs', async () =>
     'template/internal/cli/root.go',
     'template/internal/cli/root_test.go',
     'template/internal/cli/version.go',
+    'template/package.json',
+    'template/bin/launch.mjs',
+    'template/scripts/build-binaries.mjs',
+    'template/test/launcher.test.mjs',
     'template/vendor/modules.txt',
     'modes/module/overlay/project.json',
     'modes/module/overlay/README.md',
@@ -123,6 +229,7 @@ test('module render from the packed tarball provides offline Nx targets without 
       PROJECT_DESCRIPTION: 'Module project description.',
       GO_MODULE: goModule,
       CLI_NAME: cliName,
+      CLI_PACKAGE_NAME: '@example/module-cli',
     },
   });
 
@@ -140,6 +247,10 @@ test('module render from the packed tarball provides offline Nx targets without 
   const goMod = await readFile(join(moduleRoot, 'go.mod'), 'utf8');
   assert.equal(goMod.split('\n')[0], `module ${goModule}`);
   await assertNoPlaceholders(moduleRoot);
+
+  const cliPackage = JSON.parse(await readFile(join(moduleRoot, 'package.json'), 'utf8'));
+  assert.equal(cliPackage.name, '@example/module-cli');
+  assert.equal(cliPackage.bin[cliName], 'bin/launch.mjs');
 
   const project = JSON.parse(await readFile(join(moduleRoot, 'project.json'), 'utf8'));
   assert.equal(project.name, projectSlug);
@@ -247,6 +358,7 @@ function standalonePlaceholders(prefix) {
     PROJECT_DESCRIPTION: `${prefix} project description.`,
     GO_MODULE: `example.com/${prefix}/cli`,
     CLI_NAME: `${prefix}-cli`,
+    CLI_PACKAGE_NAME: `@example/${prefix}-cli`,
   };
 }
 

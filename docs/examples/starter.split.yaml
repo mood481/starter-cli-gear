@@ -13,6 +13,7 @@ modes:
         - PROJECT_DESCRIPTION
         - GO_MODULE
         - CLI_NAME
+        - CLI_PACKAGE_NAME
   module:
     template:
       path: templates/module
@@ -23,5 +24,6 @@ modes:
         - PROJECT_DESCRIPTION
         - GO_MODULE
         - CLI_NAME
+        - CLI_PACKAGE_NAME
 defaultMode: module
 

@@ -20,3 +20,4 @@ template:
       - PROJECT_DESCRIPTION
       - GO_MODULE
       - CLI_NAME
+      - CLI_PACKAGE_NAME

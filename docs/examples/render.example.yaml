@@ -9,3 +9,4 @@ placeholders:
   PROJECT_DESCRIPTION: Example generated project.
   GO_MODULE: example.com/example-project/cli
   CLI_NAME: example-project
+  CLI_PACKAGE_NAME: "@example/example-project-cli"

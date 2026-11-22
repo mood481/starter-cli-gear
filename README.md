@@ -9,7 +9,7 @@ generate. Complete `starter.yaml` and the selected template sources before publi
 
 - `starter.yaml`: starter identity, enabled modes, templates, overlays,
   variants, and placeholder requirements.
-- `template/`: shared Go sources with `__PLACEHOLDER__` tokens, including `go.mod`, `cmd/cli`, `internal/cli` and vendored Cobra dependencies for offline builds.
+- `template/`: shared Go and npm packaging sources with `__PLACEHOLDER__` tokens, including `go.mod`, `cmd/cli`, `internal/cli`, vendored Cobra dependencies for offline builds, the CLI `package.json`, `bin/launch.mjs` and `scripts/build-binaries.mjs`.
 - `modes/standalone/overlay/`: standalone-only root files such as `.gitignore` and `.editorconfig`.
 - `modes/module/overlay/`: module README, `project.json` Nx targets for Go build/test/vet and a module-scoped `.gitignore`.
 
@@ -45,8 +45,25 @@ pnpm validate
 
 `pnpm validate` runs `starter-validate` and the starter render tests. The tests
 render both modes, including from the `starter-publish pack` tarball, and run
-the generated Go build, tests and vet offline. Authoring requires Go 1.27 or
-newer in addition to Node.js and pnpm.
+the generated Go build, tests and vet offline. They also build the generated
+CLI's four npm binaries and pack its package with `npm pack --offline`.
+Authoring requires Go 1.27 or newer in addition to Node.js and pnpm.
+
+A render produces a private npm package for the generated CLI, named by the
+required `CLI_PACKAGE_NAME` placeholder. Its version comes from the generated
+`package.json.version`; packaging needs no registry, token or publish step:
+
+```bash
+npm run build:binaries
+npm pack --offline
+```
+
+`build:binaries` targets `linux/amd64`, `linux/arm64`, `darwin/amd64` and
+`darwin/arm64` offline, embeds the package version and `CLI_REVISION` (or the
+`dev` fallback), and stores the binaries under `bin/`. The tarball contains
+`bin/launch.mjs` plus those four binaries. The launcher preserves arguments,
+streams and exit status and rejects unsupported platforms. Node.js is not
+needed for `go build` or for running the Go binary directly.
 
 ### Default render example (module)
 

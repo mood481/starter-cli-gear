@@ -1,0 +1,20 @@
+{
+  "name": "__CLI_PACKAGE_NAME__",
+  "version": "0.1.0",
+  "private": true,
+  "description": "__PROJECT_DESCRIPTION__",
+  "bin": {
+    "__CLI_NAME__": "bin/launch.mjs"
+  },
+  "files": [
+    "bin/"
+  ],
+  "scripts": {
+    "build:binaries": "node scripts/build-binaries.mjs",
+    "test": "node --test test/*.test.mjs",
+    "pack:local": "npm run build:binaries && npm pack --offline"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

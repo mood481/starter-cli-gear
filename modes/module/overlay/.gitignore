@@ -1,5 +1,7 @@
 # Go build output
 __CLI_NAME__
+bin/__CLI_NAME__-*
+*.tgz
 dist/
 tmp/
 

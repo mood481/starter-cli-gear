@@ -12,8 +12,9 @@ requests. Shared development standards belong to `@mood481/dev-standards`.
 Both examples remain available for reference even if the starter enables only
 one mode. Only enabled modes can be rendered. At creation, `render.yaml`
 copies the example matching the configured `defaultMode`. Every request supplies
-`PROJECT_NAME`, `PROJECT_SLUG`, `PROJECT_DESCRIPTION`, `GO_MODULE` and
-`CLI_NAME`.
+`PROJECT_NAME`, `PROJECT_SLUG`, `PROJECT_DESCRIPTION`, `GO_MODULE`, `CLI_NAME`
+and `CLI_PACKAGE_NAME`. The package name must identify the generated CLI and
+differ from the starter package, `@mood481/starter-cli-go`.
 
 Request paths resolve from the starter root. The root `docs/render.yaml`
 targets `docs/workspace/apps/example` in module mode; the standalone reference
@@ -34,6 +35,16 @@ go vet ./...
 In module mode, `project.json` adds `build`, `test` and `vet` Nx targets that run
 in `{projectRoot}`. The renderer does not install workspace dependencies or
 modify the receiving workspace root.
+
+Both modes also render a private npm package for the generated CLI. Its name is
+`CLI_PACKAGE_NAME`, and its version comes from the generated
+`package.json.version`. `npm run build:binaries` builds offline for
+`linux/amd64`, `linux/arm64`, `darwin/amd64` and `darwin/arm64`, embeds the
+version and a `CLI_REVISION` value or the `dev` fallback, and writes the
+binaries under `bin/`. `npm pack --offline` produces a tarball with
+`bin/launch.mjs` plus those four binaries. The launcher preserves arguments,
+streams and exit status and rejects other platforms explicitly. The Go build
+does not require Node.js.
 
 ## Template layouts
 

@@ -8,9 +8,10 @@ This Go module was generated inside an existing Nx/pnpm workspace.
 
 - Go 1.27 or newer.
 - An Nx workspace that already resolves `nx` from its own dependencies.
+- Node.js 20 or newer only for the npm launcher and packaging commands.
 
-The Go module vendors its dependencies, so building and testing do not need
-network access or a populated module cache.
+The Go module vendors its dependencies, so building, testing and packaging do
+not need network access or a populated module cache.
 
 ## Project identity
 
@@ -49,9 +50,33 @@ Set the build version and revision with linker flags:
 go build -ldflags "-X __GO_MODULE__/internal/cli.version=1.2.3 -X __GO_MODULE__/internal/cli.revision=abc123" -o __CLI_NAME__ ./cmd/cli
 ```
 
+## Local npm package
+
+This module is also a private npm package named `__CLI_PACKAGE_NAME__`. Build
+the supported native binaries and pack it locally, without a registry:
+
+```bash
+npm run build:binaries
+npm pack --offline
+npm install ./<tarball-created-above>
+```
+
+Run these packaging commands in the generated module. An installed tarball
+already contains the launcher and prebuilt binaries.
+
+The version comes from `package.json.version`. The revision comes from
+`CLI_REVISION` when set, otherwise `dev`; no tag or Git checkout is required.
+The launcher `bin/launch.mjs` selects `linux/amd64`, `linux/arm64`,
+`darwin/amd64` or `darwin/arm64` and preserves arguments, streams and exit
+status. The Go build and the generated executable still work without Node.js.
+
 ## Structure
 
 - `cmd/cli/`: executable entry point.
 - `internal/cli/`: command definition and tests.
 - `project.json`: Nx targets for build, test and vet.
 - `vendor/`: vendored Go dependencies used for offline builds.
+- `package.json`: local npm package name, version, launcher mapping and files.
+- `bin/launch.mjs`: platform launcher; native binaries are generated beside it.
+- `scripts/build-binaries.mjs`: offline four-target build with embedded metadata.
+- `test/launcher.test.mjs`: launcher target resolution tests.

@@ -5,9 +5,10 @@ __PROJECT_DESCRIPTION__
 ## Requirements
 
 - Go 1.27 or newer.
+- Node.js 20 or newer only for the npm launcher and packaging commands.
 
-The Go module vendors its dependencies, so building and testing do not need
-network access or a populated module cache.
+The Go module vendors its dependencies, so building, testing and packaging do
+not need network access or a populated module cache.
 
 ## Commands
 
@@ -39,6 +40,35 @@ go build -ldflags "-X __GO_MODULE__/internal/cli.version=1.2.3 -X __GO_MODULE__/
 ./__CLI_NAME__ --version
 ```
 
+## Local npm package
+
+The package name is `__CLI_PACKAGE_NAME__`. It is private and is installed from
+a local tarball; no registry, token or publish step is involved. The package
+contains only the launcher and prebuilt native binaries, not the Go sources.
+
+Build the four binaries offline and create the tarball:
+
+```bash
+npm run build:binaries
+npm pack --offline
+npm install ./<tarball-created-above>
+```
+
+Run these packaging commands in the generated project. An installed tarball
+already contains the launcher and prebuilt binaries.
+
+`build:binaries` reads the package version from `package.json` and embeds it, so
+update `package.json.version` to change the reported CLI version. It embeds
+`CLI_REVISION` when set and otherwise the development fallback `dev`; neither a
+Git tag nor a checkout is required. The build targets are `linux/amd64`,
+`linux/arm64`, `darwin/amd64` and `darwin/arm64`, stored under `bin/` as
+`__CLI_NAME__-<os>-<arch>`.
+
+`bin/launch.mjs` selects the current platform and architecture, forwards all
+arguments, streams and the exit status, and reports a clear error for any other
+target. Installed commands need Node.js; `go build -o __CLI_NAME__ ./cmd/cli`
+and the built binary still work without Node.js.
+
 ## Project identity
 
 - Name: `__PROJECT_NAME__`
@@ -51,6 +81,10 @@ go build -ldflags "-X __GO_MODULE__/internal/cli.version=1.2.3 -X __GO_MODULE__/
 - `cmd/cli/`: executable entry point.
 - `internal/cli/`: command definition and tests.
 - `vendor/`: vendored Go dependencies used for offline builds.
+- `package.json`: local npm package name, version, launcher mapping and files.
+- `bin/launch.mjs`: platform launcher; native binaries are generated beside it.
+- `scripts/build-binaries.mjs`: offline four-target build with embedded metadata.
+- `test/launcher.test.mjs`: launcher target resolution tests.
 
 ## Further documentation
 
