@@ -48,6 +48,7 @@ test('standalone render from the checkout builds, tests and vets offline', async
     projectName: 'checkout Project',
   });
   await assertNoProjectJSON(output);
+  await assertStandaloneReleaseFiles(output);
 });
 
 test('rendered CLI package builds four offline binaries and packs without a registry', async (t) => {
@@ -174,6 +175,9 @@ test('the packed tarball contains the Go source and overlay inputs', async () =>
     'modes/module/overlay/README.md',
     'modes/module/overlay/.github/workflows/npm-release.yml',
     'modes/module/overlay/.gitignore',
+    'modes/standalone/overlay/.github/workflows/npm-release.yml',
+    'modes/standalone/overlay/README.md',
+    'modes/standalone/overlay/scripts/check-release-tag.mjs',
     'modes/standalone/overlay/.gitignore',
   ]) {
     assert.ok(await exists(join(packedStarterRoot, path)), `packed starter is missing ${path}`);
@@ -195,6 +199,7 @@ test('standalone render from the packed tarball builds, tests and vets offline',
     projectName: 'packed Project',
   });
   await assertNoProjectJSON(output);
+  await assertStandaloneReleaseFiles(output);
 });
 
 test('module render from the packed tarball provides offline Nx targets without touching the host root', async () => {
@@ -336,6 +341,70 @@ test('module render from the packed tarball provides offline Nx targets without 
   assert.equal(exampleJSON.stdout, '{"message":"hello"}\n');
   assert.equal(exampleJSON.stderr, '');
 });
+
+async function assertStandaloneReleaseFiles(directory) {
+  const workflowPath = join(directory, '.github', 'workflows', 'npm-release.yml');
+  assert.ok(await exists(workflowPath), 'standalone render must include the workflow at the project root');
+  const workflow = await readFile(workflowPath, 'utf8');
+
+  assert.match(workflow, /^name: CLI npm release$/m);
+  assert.match(workflow, /^on:\n  pull_request:\n  push:\n    tags:\n      - 'v\*'$/m);
+  assert.match(workflow, /^permissions:\n  contents: read$/m);
+  assert.match(workflow, /go-version-file: go\.mod/);
+  for (const command of [
+    'go test ./...',
+    'go vet ./...',
+    'npm test',
+    'npm run build:binaries',
+    'npm pack --offline',
+  ]) {
+    assert.match(workflow, new RegExp(`^          ${escapeRegExp(command)}$`, 'm'));
+  }
+  assert.match(workflow, /node scripts\/check-release-tag\.mjs "\$RELEASE_TAG"/);
+  assert.match(workflow, /NPM_REGISTRY_URL/);
+  assert.match(workflow, /secrets\.NPM_TOKEN/);
+  assert.match(workflow, /npm publish/);
+  assert.doesNotMatch(workflow, /MODULE_PATH|nx run|working-directory/);
+  assert.doesNotMatch(workflow, /^env:/m, 'the token must not be a workflow-wide environment variable');
+
+  const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
+  const matchingRelease = run(process.execPath, [
+    'scripts/check-release-tag.mjs',
+    `v${manifest.version}`,
+  ], {cwd: directory});
+  assert.match(matchingRelease.stdout, /matches/);
+
+  const mismatchedRelease = spawnSync(process.execPath, [
+    'scripts/check-release-tag.mjs',
+    'v9.9.9',
+  ], {cwd: directory, encoding: 'utf8'});
+  assert.equal(mismatchedRelease.status, 1, 'a tag with a different version must be rejected');
+  assert.match(mismatchedRelease.stderr, /does not match/);
+
+  const unprefixedRelease = spawnSync(process.execPath, [
+    'scripts/check-release-tag.mjs',
+    '0.1.0',
+  ], {cwd: directory, encoding: 'utf8'});
+  assert.equal(unprefixedRelease.status, 1, 'a tag without the v prefix must be rejected');
+  assert.match(unprefixedRelease.stderr, /tag must start with v/);
+
+  const malformedRelease = spawnSync(process.execPath, [
+    'scripts/check-release-tag.mjs',
+    'v0.1',
+  ], {cwd: directory, encoding: 'utf8'});
+  assert.equal(malformedRelease.status, 1, 'a tag without X.Y.Z must be rejected');
+  assert.match(malformedRelease.stderr, /tag version must be X\.Y\.Z/);
+
+  const readme = await readFile(join(directory, 'README.md'), 'utf8');
+  assert.match(readme, /\.github\/workflows\/npm-release\.yml/);
+  assert.match(readme, /vX\.Y\.Z/);
+  assert.match(readme, /NPM_REGISTRY_URL/);
+  assert.match(readme, /NPM_TOKEN/);
+  assert.match(readme, /npm run release:check -- v0\.1\.0/);
+  assert.match(readme, /go build -o/);
+  assert.match(readme, /npm run build:binaries/);
+  assert.doesNotMatch(readme, /module overlay|Nx target/);
+}
 
 async function assertRenderedGoModule(directory, {goModule, cliName, projectName}) {
   const goMod = await readFile(join(directory, 'go.mod'), 'utf8');

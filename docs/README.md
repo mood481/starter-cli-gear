@@ -46,11 +46,18 @@ binaries under `bin/`. `npm pack --offline` produces a tarball with
 streams and exit status and rejects other platforms explicitly. The Go build
 does not require Node.js.
 
-Module renders additionally contain `.github/workflows/npm-release.yml` and
-installation instructions. The workflow is copied manually to the host root,
-runs validation on pull requests without credentials, and publishes only for a
-`PROJECT_SLUG/vX.Y.Z` tag matching `package.json.version`. The host supplies
-the registry URL and token; local build and packaging need neither.
+Both modes include a tag-gated `.github/workflows/npm-release.yml` and
+installation instructions. A standalone render places the workflow at the
+generated project's root and publishes only for a `vX.Y.Z` tag matching
+`package.json.version`. A module render places it inside the module and
+publishes only for a `PROJECT_SLUG/vX.Y.Z` tag matching `package.json.version`;
+the host copies that file to its root. In both modes, pull requests validate
+without credentials, and the host supplies the registry URL and token. Local
+build and packaging need neither.
+
+The starter's `package.json.files` allowlist keeps the authoring package
+packable, including both release workflows. Update it when template or overlay
+paths change.
 
 ## Template layouts
 

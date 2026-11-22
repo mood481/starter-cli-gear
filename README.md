@@ -10,8 +10,8 @@ generate. Complete `starter.yaml` and the selected template sources before publi
 - `starter.yaml`: starter identity, enabled modes, templates, overlays,
   variants, and placeholder requirements.
 - `template/`: shared Go and npm packaging sources with `__PLACEHOLDER__` tokens, including `go.mod`, `cmd/cli`, `internal/cli`, vendored Cobra dependencies for offline builds, the CLI `package.json`, `bin/launch.mjs` and `scripts/build-binaries.mjs`.
-- `modes/standalone/overlay/`: standalone-only root files such as `.gitignore` and `.editorconfig`.
-- `modes/module/overlay/`: module README, `project.json` Nx targets for Go build/test/vet, an npm release workflow and a module-scoped `.gitignore`.
+- `modes/standalone/overlay/`: standalone README, `.editorconfig`, `.gitignore`, a root npm release workflow and its `vX.Y.Z` tag guard.
+- `modes/module/overlay/`: module README, `project.json` Nx targets for Go build/test/vet, a module-scoped npm release workflow and `.gitignore`.
 
 - `variants/`: optional overlays owned by the starter.
 - `docs/render.yaml`: request for the configured default mode.
@@ -47,7 +47,7 @@ pnpm validate
 render both modes, including from the `starter-publish pack` tarball, and run
 the generated Go build, tests and vet offline. They also build the generated
 CLI's four npm binaries, pack its package with `npm pack --offline`, and check
-the module release workflow and tag guard. Authoring requires Go 1.27 or newer
+both release workflows and their tag guards. Authoring requires Go 1.27 or newer
 in addition to Node.js and pnpm.
 
 A render produces an npm package for the generated CLI, named by the required
@@ -60,10 +60,13 @@ npm run build:binaries
 npm pack --offline
 ```
 
-Module renders also include a tag-gated GitHub Actions workflow and installation
-instructions. Publication requires a `PROJECT_SLUG/vX.Y.Z` tag whose version
-matches `package.json.version`; the host supplies the registry URL and token.
-The workflow fails before publication when either setting is missing.
+Both modes include a tag-gated GitHub Actions workflow and installation
+instructions. A standalone render places it at the generated project's root and
+publishes only for a `vX.Y.Z` tag matching `package.json.version`. A module
+render places it inside the module for the host to copy to its root and
+publishes only for a `PROJECT_SLUG/vX.Y.Z` tag matching `package.json.version`.
+The host supplies the registry URL and token; the workflow fails before
+publication when either setting is missing.
 
 `build:binaries` targets `linux/amd64`, `linux/arm64`, `darwin/amd64` and
 `darwin/arm64` offline, embeds the package version and `CLI_REVISION` (or the
