@@ -158,12 +158,31 @@ func (failingWriter) Write([]byte) (int, error) {
 	return 0, errors.New("write failed")
 }
 
+// failingOnceWriter fails its first write and records later writes, matching a
+// partial output failure where diagnostics could leak into stdout.
+type failingOnceWriter struct {
+	bytes.Buffer
+	failed bool
+}
+
+func (w *failingOnceWriter) Write(p []byte) (int, error) {
+	if !w.failed {
+		w.failed = true
+		return 0, errors.New("write failed")
+	}
+	return w.Buffer.Write(p)
+}
+
 func TestWriteFailureIsExecutionError(t *testing.T) {
 	tests := [][]string{
 		{},
+		{"--version"},
 		{"version"},
 		{"example"},
 		{"example", "--json"},
+		{"--help"},
+		{"example", "--help"},
+		{"help"},
 	}
 	for _, args := range tests {
 		t.Run(strings.Join(args, "_"), func(t *testing.T) {
@@ -176,5 +195,20 @@ func TestWriteFailureIsExecutionError(t *testing.T) {
 				t.Errorf("stderr = %q, want it to contain the write failure", errOut.String())
 			}
 		})
+	}
+}
+
+func TestVersionWriteFailureKeepsStdoutClean(t *testing.T) {
+	var out failingOnceWriter
+	var errOut bytes.Buffer
+	code := run([]string{"--version"}, &out, &errOut, testBuild)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if got := out.String(); got != "" {
+		t.Errorf("stdout = %q, want empty", got)
+	}
+	if !strings.Contains(errOut.String(), "write failed") {
+		t.Errorf("stderr = %q, want it to contain the write failure", errOut.String())
 	}
 }

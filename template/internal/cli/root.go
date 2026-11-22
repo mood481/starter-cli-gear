@@ -20,11 +20,15 @@ func run(args []string, out, errOut io.Writer, info buildInfo) int {
 		args = []string{}
 	}
 
-	cmd := newRootCommand(out, info)
+	output := &writeRecorder{writer: out}
+	cmd := newRootCommand(output, info)
 	cmd.SetErr(errOut)
 	cmd.SetArgs(args)
 
 	err := cmd.Execute()
+	if err == nil && output.err != nil {
+		err = fmt.Errorf("write command output: %w", output.err)
+	}
 	if err == nil {
 		return 0
 	}
@@ -38,10 +42,11 @@ func run(args []string, out, errOut io.Writer, info buildInfo) int {
 }
 
 func newRootCommand(out io.Writer, info buildInfo) *cobra.Command {
+	showVersion := false
+
 	cmd := &cobra.Command{
 		Use:           "__CLI_NAME__",
 		Short:         "Command-line interface for __PROJECT_NAME__",
-		Version:       info.String(),
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -50,7 +55,10 @@ func newRootCommand(out io.Writer, info buildInfo) *cobra.Command {
 			}
 			return nil
 		},
-		RunE: func(_ *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if showVersion {
+				return writeVersion(out, cmd.Root().Name(), info)
+			}
 			if _, err := fmt.Fprintln(out, "__CLI_NAME__"); err != nil {
 				return fmt.Errorf("write command output: %w", err)
 			}
@@ -58,6 +66,7 @@ func newRootCommand(out io.Writer, info buildInfo) *cobra.Command {
 		},
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
+	cmd.Flags().BoolVar(&showVersion, "version", false, "print the version and revision")
 	cmd.SetOut(out)
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return &usageError{err: err}
@@ -71,6 +80,22 @@ func noArgs(_ *cobra.Command, args []string) error {
 		return &usageError{err: fmt.Errorf("unexpected argument %q", args[0])}
 	}
 	return nil
+}
+
+// writeRecorder remembers the first write failure so that output Cobra does
+// not report as an error, such as help text, still produces an execution
+// error instead of a silent success.
+type writeRecorder struct {
+	writer io.Writer
+	err    error
+}
+
+func (r *writeRecorder) Write(p []byte) (int, error) {
+	n, err := r.writer.Write(p)
+	if err != nil && r.err == nil {
+		r.err = err
+	}
+	return n, err
 }
 
 // usageError marks command-line misuse, which exits with status 2.

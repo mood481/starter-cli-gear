@@ -30,10 +30,14 @@ func newVersionCommand(out io.Writer, info buildInfo) *cobra.Command {
 		Short: "Print the build version and revision",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if _, err := fmt.Fprintln(out, cmd.Root().Name(), "version", info.String()); err != nil {
-				return fmt.Errorf("write version output: %w", err)
-			}
-			return nil
+			return writeVersion(out, cmd.Root().Name(), info)
 		},
 	}
+}
+
+func writeVersion(out io.Writer, name string, info buildInfo) error {
+	if _, err := fmt.Fprintln(out, name, "version", info.String()); err != nil {
+		return fmt.Errorf("write version output: %w", err)
+	}
+	return nil
 }
