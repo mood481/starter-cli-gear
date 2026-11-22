@@ -72,6 +72,7 @@ func newRootCommand(out io.Writer, info buildInfo) *cobra.Command {
 		return &usageError{err: err}
 	})
 	cmd.AddCommand(newVersionCommand(out, info), newExampleCommand(out), newCompletionCommand(out))
+	cmd.SetHelpCommand(newHelpCommand(cmd))
 	return cmd
 }
 

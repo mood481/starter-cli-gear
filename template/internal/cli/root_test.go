@@ -37,6 +37,31 @@ func TestRootCommandHelp(t *testing.T) {
 	}
 }
 
+func TestHelpCommand(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "root", args: []string{"help"}, want: "__CLI_NAME__"},
+		{name: "subcommand", args: []string{"help", "example"}, want: "Print an example message"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			code, stdout, stderr := runCLI(test.args...)
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0", code)
+			}
+			if stderr != "" {
+				t.Errorf("stderr = %q, want empty", stderr)
+			}
+			if !strings.Contains(stdout, test.want) {
+				t.Errorf("stdout = %q, want it to contain %q", stdout, test.want)
+			}
+		})
+	}
+}
+
 func TestRootCommandRun(t *testing.T) {
 	code, stdout, stderr := runCLI()
 	if code != 0 {
@@ -135,6 +160,8 @@ func TestUsageErrors(t *testing.T) {
 		{"completion"},
 		{"completion", "tcsh"},
 		{"version", "extra"},
+		{"help", "does-not-exist"},
+		{"help", "example", "extra"},
 	}
 	for _, args := range tests {
 		t.Run(strings.Join(args, "_"), func(t *testing.T) {
