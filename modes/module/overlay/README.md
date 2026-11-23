@@ -108,7 +108,7 @@ Check the release guard and package locally before tagging:
 pnpm test
 pnpm run build:binaries
 pnpm pack
-pnpm run release:check -- __PROJECT_SLUG__/v0.1.0
+pnpm run release:check __PROJECT_SLUG__/v0.1.0
 ```
 
 Replace `0.1.0` with the current `package.json.version`. Actual publication is

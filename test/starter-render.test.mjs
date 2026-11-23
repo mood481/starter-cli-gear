@@ -384,9 +384,12 @@ test('module render from the packed tarball provides offline Nx targets without 
   for (const command of ['pnpm test', 'pnpm run build:binaries', 'pnpm pack']) {
     assert.match(moduleReadme, new RegExp(escapeRegExp(command)));
   }
+  const documentedReleaseCheck = moduleReadme.match(/^pnpm run release:check (\S+)$/m);
+  assert.ok(documentedReleaseCheck, 'module README must document the release:check command');
   assert.match(
-    moduleReadme,
-    new RegExp(`pnpm run release:check -- ${escapeRegExp(projectSlug)}/v0\\.1\\.0`),
+    documentedReleaseCheck[1],
+    new RegExp(`^${escapeRegExp(projectSlug)}/v\\d+\\.\\d+\\.\\d+$`),
+    'the documented release check must pass the tag as the script argument',
   );
   assert.doesNotMatch(moduleReadme, /(?<!\w)npm (test|run|pack|publish|install|config set)\b/);
 
@@ -420,15 +423,18 @@ test('module render from the packed tarball provides offline Nx targets without 
     'module packaging must create exactly one tarball',
   );
 
-  const matchingRelease = run(process.execPath, [
-    'scripts/check-release-tag.mjs',
-    `${projectSlug}/v${cliPackage.version}`,
+  const documentedTag = documentedReleaseCheck[1];
+  const releaseCheckCommand = (tag) => documentedReleaseCheck[0].replace(documentedTag, tag);
+
+  const matchingRelease = run('sh', [
+    '-c',
+    releaseCheckCommand(`${projectSlug}/v${cliPackage.version}`),
   ], {cwd: moduleRoot, env});
   assert.match(matchingRelease.stdout, /matches/);
 
-  const mismatchedRelease = spawnSync(process.execPath, [
-    'scripts/check-release-tag.mjs',
-    `${projectSlug}/v9.9.9`,
+  const mismatchedRelease = spawnSync('sh', [
+    '-c',
+    releaseCheckCommand(`${projectSlug}/v9.9.9`),
   ], {cwd: moduleRoot, env, encoding: 'utf8'});
   assert.equal(mismatchedRelease.status, 1, 'a tag with a different version must be rejected');
   assert.match(mismatchedRelease.stderr, /does not match/);
