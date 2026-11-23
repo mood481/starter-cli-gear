@@ -5,7 +5,8 @@ name: CLI npm release
 # module's path relative to the host root.
 #
 # The host workspace must declare its pnpm version in the root package.json
-# "packageManager" field and must resolve Nx from its own dependencies.
+# "packageManager" field and must resolve Nx from its own dependencies. The
+# workflow runs on Node.js 24 so that the declared pnpm version can execute.
 on:
   pull_request:
   push:
@@ -40,7 +41,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          node-version: 20
+          node-version: 24
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 

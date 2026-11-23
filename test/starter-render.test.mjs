@@ -285,6 +285,11 @@ test('module render from the packed tarball provides offline Nx targets without 
 
   const nodeStep = steps[stepIndex('Set up Node.js')];
   assert.match(nodeStep.uses, /^actions\/setup-node@/);
+  assert.equal(
+    nodeStep.with['node-version'],
+    24,
+    'the workflow must run a Node runtime that pnpm 11 supports (Node.js >=22.13)',
+  );
   assert.equal(nodeStep.with.cache, 'pnpm');
   assert.equal(nodeStep.with['cache-dependency-path'], 'pnpm-lock.yaml');
 
@@ -374,6 +379,11 @@ test('module render from the packed tarball provides offline Nx targets without 
   assert.match(moduleReadme, /@mood481\/starter-cli-go/);
   assert.match(moduleReadme, /this module's path/);
   assert.match(moduleReadme, /package\.json\.packageManager/);
+  assert.match(
+    moduleReadme,
+    /Node\.js 24 or newer/,
+    'module README must document the Node runtime the release workflow uses',
+  );
   for (const targetName of ['build', 'test', 'vet']) {
     assert.match(
       moduleReadme,

@@ -8,8 +8,9 @@ This Go module was generated inside an existing Nx/pnpm workspace.
 
 - Go 1.27 or newer.
 - An Nx workspace that already resolves `nx` from its own dependencies.
-- Node.js 20 or newer and the workspace's pnpm for the launcher and packaging
-  commands.
+- Node.js 24 or newer and the workspace's pnpm for the launcher and packaging
+  commands. The release workflow sets up Node.js 24 so that the declared pnpm
+  version can run.
 
 The Go module vendors its dependencies, so building, testing and packaging do
 not need network access or a populated module cache.
