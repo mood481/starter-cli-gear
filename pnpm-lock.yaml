@@ -21,6 +21,9 @@ importers:
       '@mood481/starter-validator':
         specifier: ^0.5.1
         version: 0.5.1
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
 packages:
 

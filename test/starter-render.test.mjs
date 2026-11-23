@@ -4,6 +4,7 @@ import {mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile} from 'node:fs/pr
 import {dirname, join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {after, before, test} from 'node:test';
+import {parse as parseYaml} from 'yaml';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(testDirectory, '..');
@@ -258,17 +259,111 @@ test('module render from the packed tarball provides offline Nx targets without 
 
   const workflowPath = join(moduleRoot, '.github', 'workflows', 'npm-release.yml');
   assert.ok(await exists(workflowPath), 'module render must include the release workflow');
-  const workflow = await readFile(workflowPath, 'utf8');
-  assert.match(workflow, /^on:\n  pull_request:/m);
-  assert.match(workflow, new RegExp(`- '${escapeRegExp(projectSlug)}/v\\*'`));
-  assert.match(workflow, new RegExp(`MODULE_PATH: apps/${escapeRegExp(projectSlug)}`));
-  assert.match(workflow, /working-directory: \$\{\{ env\.MODULE_PATH \}\}/);
-  assert.match(workflow, /npm run build:binaries/);
-  assert.match(workflow, /npm pack --offline/);
-  assert.match(workflow, /node scripts\/check-release-tag\.mjs/);
-  assert.match(workflow, /NPM_REGISTRY_URL/);
-  assert.match(workflow, /secrets\.NPM_TOKEN/);
-  assert.match(workflow, /npm publish/);
+  const workflowText = await readFile(workflowPath, 'utf8');
+  const workflow = parseYaml(workflowText);
+
+  assert.equal(workflow.name, 'CLI npm release');
+  assert.deepEqual(Object.keys(workflow.on).sort(), ['pull_request', 'push']);
+  assert.deepEqual(workflow.on.push.tags, [`${projectSlug}/v*`]);
+  assert.deepEqual(workflow.permissions, {contents: 'read'});
+  assert.equal(workflow.env.MODULE_PATH, `apps/${projectSlug}`);
+
+  const steps = workflow.jobs.validate.steps;
+  const stepIndex = (name) => {
+    const index = steps.findIndex((step) => step.name === name);
+    assert.notEqual(index, -1, `workflow is missing the "${name}" step`);
+    return index;
+  };
+
+  const pnpmStep = steps[stepIndex('Set up pnpm')];
+  assert.equal(
+    pnpmStep.uses,
+    'pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115',
+    'the workflow must set up pnpm from the host package manager declaration',
+  );
+  assert.equal(pnpmStep.with.package_json_file, 'package.json');
+
+  const nodeStep = steps[stepIndex('Set up Node.js')];
+  assert.match(nodeStep.uses, /^actions\/setup-node@/);
+  assert.equal(nodeStep.with.cache, 'pnpm');
+  assert.equal(nodeStep.with['cache-dependency-path'], 'pnpm-lock.yaml');
+
+  assert.deepEqual(runCommands(steps[stepIndex('Install workspace dependencies')]), [
+    'pnpm install --frozen-lockfile',
+  ]);
+
+  const nxStep = steps[stepIndex('Build, test and vet CLI through Nx')];
+  assert.equal(nxStep['working-directory'], undefined, 'Nx targets must run from the workspace root');
+  assert.deepEqual(runCommands(nxStep), [
+    `pnpm exec nx run ${projectSlug}:build`,
+    `pnpm exec nx run ${projectSlug}:test`,
+    `pnpm exec nx run ${projectSlug}:vet`,
+  ]);
+
+  const packageStep = steps[stepIndex('Build, test and pack CLI package')];
+  assert.equal(packageStep['working-directory'], '${{ env.MODULE_PATH }}');
+  assert.deepEqual(runCommands(packageStep), [
+    'pnpm test',
+    'pnpm run build:binaries',
+    'pnpm pack',
+  ]);
+
+  const tagStep = steps[stepIndex('Verify release tag')];
+  const publishStep = steps[stepIndex('Publish package')];
+  assert.equal(tagStep['working-directory'], '${{ env.MODULE_PATH }}');
+  assert.deepEqual(runCommands(tagStep), ['node scripts/check-release-tag.mjs "$RELEASE_TAG"']);
+  assert.equal(tagStep.if, publishStep.if);
+  assert.match(tagStep.if, /^github\.event_name == 'push'/);
+  assert.match(tagStep.if, /github\.ref_type == 'tag'$/);
+
+  assert.equal(publishStep['working-directory'], '${{ env.MODULE_PATH }}');
+  assert.equal(publishStep.shell, 'bash');
+  assert.deepEqual(publishStep.env, {
+    NODE_AUTH_TOKEN: '${{ secrets.NPM_TOKEN }}',
+    NPM_REGISTRY_URL: '${{ vars.NPM_REGISTRY_URL }}',
+  });
+  assert.match(publishStep.run, /pnpm publish "\$\{tarballs\[0\]\}"/);
+  assert.match(publishStep.run, /--registry "\$registry"/);
+  assert.match(publishStep.run, /--access public/);
+  assert.match(publishStep.run, /--no-git-checks/);
+  assert.match(publishStep.run, /NPM_CONFIG_USERCONFIG/);
+  assert.match(publishStep.run, /if \[ -z "\$\{NPM_REGISTRY_URL:-\}" \]/);
+  assert.match(publishStep.run, /if \[ -z "\$\{NODE_AUTH_TOKEN:-\}" \]/);
+  assert.match(publishStep.run, /:_authToken=%s/);
+
+  assert.ok(
+    stepIndex('Install workspace dependencies') < stepIndex('Build, test and vet CLI through Nx'),
+    'workspace dependencies must install before Nx validation',
+  );
+  assert.ok(
+    stepIndex('Build, test and vet CLI through Nx') < stepIndex('Build, test and pack CLI package'),
+    'Nx validation must run before package packaging',
+  );
+  assert.ok(
+    stepIndex('Build, test and pack CLI package') < stepIndex('Verify release tag'),
+    'the package must pack before the release tag is verified',
+  );
+  assert.ok(
+    stepIndex('Verify release tag') < stepIndex('Publish package'),
+    'the release tag must be verified before publication',
+  );
+
+  for (const step of steps) {
+    if (step !== publishStep) {
+      assert.doesNotMatch(
+        JSON.stringify(step),
+        /secrets\.|NPM_TOKEN|NPM_REGISTRY_URL/,
+        `release credentials must stay scoped to the publish step (${step.name})`,
+      );
+    }
+    assertNoNpmExecutable(step);
+  }
+  assert.doesNotMatch(
+    workflowText,
+    /https?:\/\/[a-z0-9.-]+\.[a-z]{2,}/i,
+    'the template must not embed a registry URL',
+  );
+  assert.doesNotMatch(workflowText, /_authToken=[A-Za-z0-9]/, 'the template must not embed a token');
 
   const moduleReadme = await readFile(join(moduleRoot, 'README.md'), 'utf8');
   assert.match(moduleReadme, /\.github\/workflows\/npm-release\.yml/);
@@ -278,6 +373,22 @@ test('module render from the packed tarball provides offline Nx targets without 
   assert.match(moduleReadme, /NPM_TOKEN/);
   assert.match(moduleReadme, /@mood481\/starter-cli-go/);
   assert.match(moduleReadme, /this module's path/);
+  assert.match(moduleReadme, /package\.json\.packageManager/);
+  for (const targetName of ['build', 'test', 'vet']) {
+    assert.match(
+      moduleReadme,
+      new RegExp(`pnpm exec nx run ${escapeRegExp(projectSlug)}:${targetName}`),
+      `module README must document the ${targetName} Nx target`,
+    );
+  }
+  for (const command of ['pnpm test', 'pnpm run build:binaries', 'pnpm pack']) {
+    assert.match(moduleReadme, new RegExp(escapeRegExp(command)));
+  }
+  assert.match(
+    moduleReadme,
+    new RegExp(`pnpm run release:check -- ${escapeRegExp(projectSlug)}/v0\\.1\\.0`),
+  );
+  assert.doesNotMatch(moduleReadme, /(?<!\w)npm (test|run|pack|publish|install|config set)\b/);
 
   const cliPackage = JSON.parse(await readFile(join(moduleRoot, 'package.json'), 'utf8'));
   assert.equal(cliPackage.name, '@example/module-cli');
@@ -579,6 +690,22 @@ function run(command, args, {cwd = repoRoot, env = process.env} = {}) {
     ].filter(Boolean).join('\n'));
   }
   return result;
+}
+
+function runCommands(step) {
+  return step.run
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+}
+
+function assertNoNpmExecutable(step) {
+  if (typeof step.run !== 'string') {
+    return;
+  }
+  const offending = runCommands(step)
+    .filter((line) => /(^|[\s;&|(])npm(?=\s|$)/.test(line));
+  assert.deepEqual(offending, [], `${step.name} must not execute the npm executable`);
 }
 
 function escapeRegExp(value) {

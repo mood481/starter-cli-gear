@@ -11,7 +11,7 @@ generate. Complete `starter.yaml` and the selected template sources before publi
   variants, and placeholder requirements.
 - `template/`: shared Go and npm packaging sources with `__PLACEHOLDER__` tokens, including `go.mod`, `cmd/cli`, `internal/cli`, vendored Cobra dependencies for offline builds, the CLI `package.json`, `bin/launch.mjs` and `scripts/build-binaries.mjs`.
 - `modes/standalone/overlay/`: standalone README, `.editorconfig`, `.gitignore`, a root npm release workflow and its `vX.Y.Z` tag guard.
-- `modes/module/overlay/`: module README, `project.json` Nx targets for Go build/test/vet, a module-scoped npm release workflow and `.gitignore`.
+- `modes/module/overlay/`: module README, `project.json` Nx targets for Go build/test/vet, a module-scoped pnpm/Nx release workflow and `.gitignore`.
 
 - `variants/`: optional overlays owned by the starter.
 - `docs/render.yaml`: request for the configured default mode.
@@ -63,10 +63,11 @@ npm pack --offline
 Both modes include a tag-gated GitHub Actions workflow and installation
 instructions. A standalone render places it at the generated project's root and
 publishes only for a `vX.Y.Z` tag matching `package.json.version`. A module
-render places it inside the module for the host to copy to its root and
-publishes only for a `PROJECT_SLUG/vX.Y.Z` tag matching `package.json.version`.
-The host supplies the registry URL and token; the workflow fails before
-publication when either setting is missing.
+render places it inside the module for the host to copy to its root; it runs
+the host workspace's pnpm and the module's Nx Go targets, and publishes only
+for a `PROJECT_SLUG/vX.Y.Z` tag matching `package.json.version`. The host
+supplies the registry URL and token; the workflow fails before publication
+when either setting is missing.
 
 `build:binaries` targets `linux/amd64`, `linux/arm64`, `darwin/amd64` and
 `darwin/arm64` offline, embeds the package version and `CLI_REVISION` (or the

@@ -3,6 +3,9 @@ name: CLI npm release
 # This workflow is rendered inside the CLI module. Copy it to the host
 # repository's .github/workflows/ directory and set MODULE_PATH below to the
 # module's path relative to the host root.
+#
+# The host workspace must declare its pnpm version in the root package.json
+# "packageManager" field and must resolve Nx from its own dependencies.
 on:
   pull_request:
   push:
@@ -29,22 +32,35 @@ jobs:
           go-version-file: ${{ env.MODULE_PATH }}/go.mod
           cache: false
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: package.json
+
       - name: Set up Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 20
-          package-manager-cache: false
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
-      - name: Build, test and pack CLI
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build, test and vet CLI through Nx
+        run: |
+          pnpm exec nx run __PROJECT_SLUG__:build
+          pnpm exec nx run __PROJECT_SLUG__:test
+          pnpm exec nx run __PROJECT_SLUG__:vet
+
+      - name: Build, test and pack CLI package
         working-directory: ${{ env.MODULE_PATH }}
         env:
           CLI_REVISION: ${{ github.sha }}
         run: |
-          go test ./...
-          go vet ./...
-          npm test
-          npm run build:binaries
-          npm pack --offline
+          pnpm test
+          pnpm run build:binaries
+          pnpm pack
 
       - name: Verify release tag
         if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -84,10 +100,16 @@ jobs:
           tarballs=(./*.tgz)
           shopt -u nullglob
           if [ "${#tarballs[@]}" -ne 1 ]; then
-            echo "Expected exactly one npm tarball from the validation step." >&2
+            echo "Expected exactly one package tarball from the validation step." >&2
             exit 1
           fi
 
-          npm config set registry "$registry"
-          npm config set "//${registry#*://}:_authToken" "$NODE_AUTH_TOKEN"
-          npm publish "${tarballs[0]}" --registry "$registry" --access public
+          npmrc="$(mktemp)"
+          trap 'rm -f "$npmrc"' EXIT
+          {
+            printf 'registry=%s\n' "$registry"
+            printf '//%s:_authToken=%s\n' "${registry#*://}" "$NODE_AUTH_TOKEN"
+          } > "$npmrc"
+
+          NPM_CONFIG_USERCONFIG="$npmrc" pnpm publish "${tarballs[0]}" \
+            --registry "$registry" --access public --no-git-checks

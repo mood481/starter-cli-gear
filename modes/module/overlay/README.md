@@ -8,7 +8,8 @@ This Go module was generated inside an existing Nx/pnpm workspace.
 
 - Go 1.27 or newer.
 - An Nx workspace that already resolves `nx` from its own dependencies.
-- Node.js 20 or newer only for the npm launcher and packaging commands.
+- Node.js 20 or newer and the workspace's pnpm for the launcher and packaging
+  commands.
 
 The Go module vendors its dependencies, so building, testing and packaging do
 not need network access or a populated module cache.
@@ -57,9 +58,9 @@ generated CLI package, not the starter package `@mood481/starter-cli-go`.
 Build the supported native binaries and pack it locally, without a registry:
 
 ```bash
-npm run build:binaries
-npm pack --offline
-npm install ./<tarball-created-above>
+pnpm run build:binaries
+pnpm pack
+pnpm add ./<tarball-created-above>
 ```
 
 Run these packaging commands in the generated module. An installed tarball
@@ -81,9 +82,13 @@ The copied workflow uses `MODULE_PATH` to locate this module. It defaults to
 `apps/__PROJECT_SLUG__`; change it to this module's path relative to the host
 root if the render target uses a different directory.
 
-Pull requests run the Go checks, launcher tests, binary build and offline
-packaging without credentials or publication. Publication runs only for a tag
-named `__PROJECT_SLUG__/vX.Y.Z` whose `X.Y.Z` exactly matches
+The workflow installs pnpm from the host workspace's declared
+`package.json.packageManager` version and installs the workspace's locked
+dependencies. It then runs the module's `build`, `test` and `vet` targets
+through Nx from the workspace root, followed by the launcher tests, binary
+build and package pack through pnpm in the module directory. Pull requests run
+those checks without credentials or publication. Publication runs only for a
+tag named `__PROJECT_SLUG__/vX.Y.Z` whose `X.Y.Z` exactly matches
 `package.json.version`; other tags do not publish. Create that tag on the host
 commit that contains the intended module version. In the host repository,
 configure:
@@ -93,17 +98,17 @@ configure:
 - Repository secret `NPM_TOKEN`: a token with permission to publish
   `__CLI_PACKAGE_NAME__` to that registry.
 
-Authentication is passed only to the final publication step. The workflow
-fails before publication when either setting is missing. No registry URL or
-token is stored in this module.
+Authentication is passed only to the final publication step, which publishes
+with pnpm. The workflow fails before publication when either setting is
+missing. No registry URL or token is stored in this module.
 
 Check the release guard and package locally before tagging:
 
 ```bash
-npm test
-npm run build:binaries
-npm pack --offline
-npm run release:check -- __PROJECT_SLUG__/v0.1.0
+pnpm test
+pnpm run build:binaries
+pnpm pack
+pnpm run release:check -- __PROJECT_SLUG__/v0.1.0
 ```
 
 Replace `0.1.0` with the current `package.json.version`. Actual publication is
