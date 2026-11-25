@@ -4,6 +4,9 @@ __PROJECT_DESCRIPTION__
 
 This Go module was generated inside an existing Nx/pnpm workspace.
 
+The module renders no `.editorconfig`; it inherits the receiving workspace's
+editor configuration. A standalone render keeps its own `.editorconfig`.
+
 ## Requirements
 
 - Go 1.27 or newer.
@@ -79,9 +82,32 @@ The module includes `.github/workflows/npm-release.yml`. Copy that file to the
 host repository's `.github/workflows/npm-release.yml`; installation is manual,
 and rendering never changes host-root files.
 
-The copied workflow uses `MODULE_PATH` to locate this module. It defaults to
-`apps/__PROJECT_SLUG__`; change it to this module's path relative to the host
-root if the render target uses a different directory.
+The copied workflow uses `MODULE_PATH` to locate this module. The render sets
+it to the explicit module path, `__MODULE_PATH__`, relative to the host root;
+keep that value aligned with the module's actual location when copying the
+workflow.
+
+Supply the same path when rendering. In a render request, keep `MODULE_PATH`
+equal to `paths.target`:
+
+```yaml
+mode: module
+paths:
+  root: <host-root>
+  target: __MODULE_PATH__
+placeholders:
+  MODULE_PATH: __MODULE_PATH__
+```
+
+For an inline render, pass the same path with `--target` and `--set`:
+
+```bash
+starter-render --mode module --output <host-root> --target __MODULE_PATH__ \
+  --set MODULE_PATH=__MODULE_PATH__
+```
+
+Add the remaining required placeholders in the request or with further `--set`
+flags. A standalone render does not require `MODULE_PATH`.
 
 The workflow installs pnpm from the host workspace's declared
 `package.json.packageManager` version and installs the workspace's locked

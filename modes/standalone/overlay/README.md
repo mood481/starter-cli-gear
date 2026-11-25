@@ -117,6 +117,7 @@ performed by this project's workflow and is outside the starter.
 - `cmd/cli/`: executable entry point.
 - `internal/cli/`: command definition and tests.
 - `vendor/`: vendored Go dependencies used for offline builds.
+- `.editorconfig`: editor configuration owned by this standalone project.
 - `package.json`: local npm package name, version, launcher mapping and files.
 - `bin/launch.mjs`: platform launcher; native binaries are generated beside it.
 - `scripts/build-binaries.mjs`: offline four-target build with embedded metadata.

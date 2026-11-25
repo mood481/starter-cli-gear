@@ -9,6 +9,15 @@ modes:
   module:
     overlay:
       path: modes/module/overlay
+    placeholders:
+      required:
+        - PROJECT_NAME
+        - PROJECT_SLUG
+        - PROJECT_DESCRIPTION
+        - GO_MODULE
+        - CLI_NAME
+        - CLI_PACKAGE_NAME
+        - MODULE_PATH
 defaultMode: module
 
 template:

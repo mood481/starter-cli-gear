@@ -9,7 +9,7 @@ generate. Complete `starter.yaml` and the selected template sources before publi
 
 - `starter.yaml`: starter identity, enabled modes, templates, overlays,
   variants, and placeholder requirements.
-- `template/`: shared Go and npm packaging sources with `__PLACEHOLDER__` tokens, including `go.mod`, `cmd/cli`, `internal/cli`, vendored Cobra dependencies for offline builds, the CLI `package.json`, `bin/launch.mjs` and `scripts/build-binaries.mjs`.
+- `template/`: shared Go and npm packaging sources with `__PLACEHOLDER__` tokens, including `go.mod`, `cmd/cli`, `internal/cli`, vendored Cobra dependencies for offline builds, the CLI `package.json`, `bin/launch.mjs` and `scripts/build-binaries.mjs`. It carries no `.editorconfig`, so module renders inherit the host's editor settings.
 - `modes/standalone/overlay/`: standalone README, `.editorconfig`, `.gitignore`, a root npm release workflow and its `vX.Y.Z` tag guard.
 - `modes/module/overlay/`: module README, `project.json` Nx targets for Go build/test/vet, a module-scoped pnpm/Nx release workflow and `.gitignore`.
 
@@ -35,6 +35,9 @@ The project package manager belongs to its template/overlay and render inputs.
 
 1. Complete `starter.yaml` and its active global and mode-specific sources.
 2. Keep source layout and required placeholders consistent for each enabled mode.
+   Module mode additionally requires `MODULE_PATH`, the module path relative to
+   the receiving workspace root; it must match `paths.target`. Standalone mode
+   does not require it.
 3. Provide concrete placeholder values in the relevant render example.
 4. Install authoring dependencies and validate:
 
@@ -63,11 +66,12 @@ npm pack --offline
 Both modes include a tag-gated GitHub Actions workflow and installation
 instructions. A standalone render places it at the generated project's root and
 publishes only for a `vX.Y.Z` tag matching `package.json.version`. A module
-render places it inside the module for the host to copy to its root; it runs
-the host workspace's pnpm and the module's Nx Go targets, and publishes only
-for a `PROJECT_SLUG/vX.Y.Z` tag matching `package.json.version`. The host
-supplies the registry URL and token; the workflow fails before publication
-when either setting is missing.
+render places it inside the module for the host to copy to its root; it uses the
+explicit `MODULE_PATH` render input for its Go setup and module working
+directories, runs the host workspace's pnpm and the module's Nx Go targets, and
+publishes only for a `PROJECT_SLUG/vX.Y.Z` tag matching
+`package.json.version`. The host supplies the registry URL and token; the
+workflow fails before publication when either setting is missing.
 
 `build:binaries` targets `linux/amd64`, `linux/arm64`, `darwin/amd64` and
 `darwin/arm64` offline, embeds the package version and `CLI_REVISION` (or the
@@ -87,6 +91,18 @@ pnpm exec starter-render --input docs/render.yaml
 ```
 
 This creates `docs/workspace/apps/example`, without changing host root files.
+`docs/render.yaml` supplies `MODULE_PATH: apps/example`, matching
+`paths.target`. For an inline render, pass both explicitly:
+
+```bash
+pnpm exec starter-render --mode module --output docs/workspace \
+  --target apps/example --set MODULE_PATH=apps/example
+```
+
+Add the other required placeholders in the request or with further `--set`
+flags. A module render omits `.editorconfig` and inherits the host's editor
+settings; a standalone render keeps its own.
+
 Both canonical request examples remain under `docs/examples/`; only
 enabled modes can actually be rendered.
 

@@ -16,6 +16,31 @@ copies the example matching the configured `defaultMode`. Every request supplies
 and `CLI_PACKAGE_NAME`. The package name must identify the generated CLI and
 differ from the starter package, `@mood481/starter-cli-go`.
 
+Module requests also supply `MODULE_PATH`, the module's path relative to the
+receiving workspace root. It must equal `paths.target` and is independent of
+`PROJECT_SLUG`. A standalone request does not supply `MODULE_PATH`.
+
+```yaml
+mode: module
+
+paths:
+  root: docs/workspace
+  target: apps/example
+
+placeholders:
+  MODULE_PATH: apps/example
+```
+
+For an inline render, pass the same path with `--target` and `--set`:
+
+```bash
+pnpm exec starter-render --mode module --output docs/workspace \
+  --target apps/example --set MODULE_PATH=apps/example
+```
+
+Add the other required placeholders in the request or with further `--set`
+flags.
+
 Request paths resolve from the starter root. The root `docs/render.yaml`
 targets `docs/workspace/apps/example` in module mode; the standalone reference
 creates `docs/rendered/`. Create the module workspace directory before rendering.
@@ -34,7 +59,9 @@ go vet ./...
 
 In module mode, `project.json` adds `build`, `test` and `vet` Nx targets that run
 in `{projectRoot}`. The renderer does not install workspace dependencies or
-modify the receiving workspace root.
+modify the receiving workspace root. A module render also omits
+`.editorconfig`, so the module inherits the host workspace's editor settings; a
+standalone render keeps its own `.editorconfig`.
 
 Both modes also render an npm package for the generated CLI. Its name is
 `CLI_PACKAGE_NAME`, and its version comes from the generated
@@ -51,9 +78,10 @@ installation instructions. A standalone render places the workflow at the
 generated project's root and publishes only for a `vX.Y.Z` tag matching
 `package.json.version`. A module render places it inside the module and
 publishes only for a `PROJECT_SLUG/vX.Y.Z` tag matching `package.json.version`;
-the host copies that file to its root. In both modes, pull requests validate
-without credentials, and the host supplies the registry URL and token. Local
-build and packaging need neither.
+the host copies that file to its root. The module workflow uses the explicit
+`MODULE_PATH` render input for its Go setup and module working directories. In
+both modes, pull requests validate without credentials, and the host supplies
+the registry URL and token. Local build and packaging need neither.
 
 The starter's `package.json.files` allowlist keeps the authoring package
 packable, including both release workflows. Update it when template or overlay

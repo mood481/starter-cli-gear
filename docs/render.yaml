@@ -11,3 +11,4 @@ placeholders:
   GO_MODULE: example.com/example-module/cli
   CLI_NAME: example-module
   CLI_PACKAGE_NAME: "@example/example-module-cli"
+  MODULE_PATH: apps/example

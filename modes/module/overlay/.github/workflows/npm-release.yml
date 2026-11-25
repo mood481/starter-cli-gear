@@ -1,8 +1,8 @@
 name: CLI npm release
 
 # This workflow is rendered inside the CLI module. Copy it to the host
-# repository's .github/workflows/ directory and set MODULE_PATH below to the
-# module's path relative to the host root.
+# repository's .github/workflows/ directory. MODULE_PATH below is the module's
+# path relative to the host root; keep it in sync with the render target.
 #
 # The host workspace must declare its pnpm version in the root package.json
 # "packageManager" field and must resolve Nx from its own dependencies. The
@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  MODULE_PATH: apps/__PROJECT_SLUG__
+  MODULE_PATH: __MODULE_PATH__
 
 jobs:
   validate:

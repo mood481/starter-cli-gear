@@ -50,6 +50,7 @@ test('standalone render from the checkout builds, tests and vets offline', async
   });
   await assertNoProjectJSON(output);
   await assertStandaloneReleaseFiles(output);
+  await assertEditorConfig(output, true);
 });
 
 test('rendered CLI package builds four offline binaries and packs without a registry', async (t) => {
@@ -176,12 +177,20 @@ test('the packed tarball contains the Go source and overlay inputs', async () =>
     'modes/module/overlay/README.md',
     'modes/module/overlay/.github/workflows/npm-release.yml',
     'modes/module/overlay/.gitignore',
+    'modes/standalone/overlay/.editorconfig',
     'modes/standalone/overlay/.github/workflows/npm-release.yml',
     'modes/standalone/overlay/README.md',
     'modes/standalone/overlay/scripts/check-release-tag.mjs',
     'modes/standalone/overlay/.gitignore',
   ]) {
     assert.ok(await exists(join(packedStarterRoot, path)), `packed starter is missing ${path}`);
+  }
+
+  for (const path of [
+    'template/.editorconfig',
+    'modes/module/overlay/.editorconfig',
+  ]) {
+    assert.equal(await exists(join(packedStarterRoot, path)), false, `packed starter must not contain ${path}`);
   }
 });
 
@@ -201,6 +210,75 @@ test('standalone render from the packed tarball builds, tests and vets offline',
   });
   await assertNoProjectJSON(output);
   await assertStandaloneReleaseFiles(output);
+  await assertEditorConfig(output, true);
+});
+
+test('module render from a request file keeps the explicit path when the slug differs', async () => {
+  const hostRoot = join(workRoot, 'request-host');
+  await mkdir(hostRoot, {recursive: true});
+  const markerPath = join(hostRoot, 'host-marker.txt');
+  await writeFile(markerPath, 'host content\n', 'utf8');
+
+  const requestPath = join(workRoot, 'render.module.request.yaml');
+  await writeFile(requestPath, [
+    'mode: module',
+    '',
+    'paths:',
+    `  root: ${JSON.stringify(hostRoot)}`,
+    '  target: apps/example',
+    '',
+    'placeholders:',
+    '  PROJECT_NAME: Request Module',
+    '  PROJECT_SLUG: request-slug',
+    '  PROJECT_DESCRIPTION: Request module description.',
+    '  GO_MODULE: example.com/request-module/cli',
+    '  CLI_NAME: request-module',
+    '  CLI_PACKAGE_NAME: "@example/request-module-cli"',
+    '  MODULE_PATH: apps/example',
+    '',
+  ].join('\n'), 'utf8');
+
+  run(process.execPath, [rendererCli, '--starter', packedStarterRoot, '--input', requestPath]);
+
+  assert.equal(await readFile(markerPath, 'utf8'), 'host content\n', 'render changed a host root file');
+  assert.deepEqual((await readdir(hostRoot)).sort(), ['apps', 'host-marker.txt']);
+  const moduleRoot = join(hostRoot, 'apps', 'example');
+  const workflow = parseYaml(await readFile(join(moduleRoot, '.github', 'workflows', 'npm-release.yml'), 'utf8'));
+  assert.equal(
+    workflow.env.MODULE_PATH,
+    'apps/example',
+    'the workflow must use MODULE_PATH even when it differs from PROJECT_SLUG',
+  );
+  assert.notEqual(workflow.env.MODULE_PATH, 'apps/request-slug');
+  await assertEditorConfig(moduleRoot, false);
+});
+
+test('module render rejects a missing MODULE_PATH while standalone renders without it', async () => {
+  const moduleRoot = join(workRoot, 'missing-module');
+  await mkdir(moduleRoot, {recursive: true});
+  const args = [
+    rendererCli,
+    '--starter', packedStarterRoot,
+    '--mode', 'module',
+    '--output', moduleRoot,
+    '--target', 'apps/example',
+  ];
+  for (const [key, value] of Object.entries(standalonePlaceholders('missing'))) {
+    args.push('--set', `${key}=${value}`);
+  }
+  const result = spawnSync(process.execPath, args, {cwd: repoRoot, encoding: 'utf8'});
+  assert.notEqual(result.status, 0, 'a module render without MODULE_PATH must fail');
+  assert.match(result.stderr, /Missing required placeholder: MODULE_PATH/);
+  assert.equal(await exists(join(moduleRoot, 'apps', 'example')), false);
+
+  const standaloneRoot = join(workRoot, 'missing-standalone');
+  renderStarter({
+    starterRoot: packedStarterRoot,
+    mode: 'standalone',
+    output: standaloneRoot,
+    placeholders: standalonePlaceholders('missing-standalone'),
+  });
+  await assertEditorConfig(standaloneRoot, true);
 });
 
 test('module render from the packed tarball provides offline Nx targets without touching the host root', async () => {
@@ -239,6 +317,7 @@ test('module render from the packed tarball provides offline Nx targets without 
       GO_MODULE: goModule,
       CLI_NAME: cliName,
       CLI_PACKAGE_NAME: '@example/module-cli',
+      MODULE_PATH: 'apps/example',
     },
   });
 
@@ -256,6 +335,7 @@ test('module render from the packed tarball provides offline Nx targets without 
   const goMod = await readFile(join(moduleRoot, 'go.mod'), 'utf8');
   assert.equal(goMod.split('\n')[0], `module ${goModule}`);
   await assertNoPlaceholders(moduleRoot);
+  await assertEditorConfig(moduleRoot, false);
 
   const workflowPath = join(moduleRoot, '.github', 'workflows', 'npm-release.yml');
   assert.ok(await exists(workflowPath), 'module render must include the release workflow');
@@ -266,7 +346,11 @@ test('module render from the packed tarball provides offline Nx targets without 
   assert.deepEqual(Object.keys(workflow.on).sort(), ['pull_request', 'push']);
   assert.deepEqual(workflow.on.push.tags, [`${projectSlug}/v*`]);
   assert.deepEqual(workflow.permissions, {contents: 'read'});
-  assert.equal(workflow.env.MODULE_PATH, `apps/${projectSlug}`);
+  assert.equal(
+    workflow.env.MODULE_PATH,
+    'apps/example',
+    'the workflow must use the explicit module path rather than PROJECT_SLUG',
+  );
 
   const steps = workflow.jobs.validate.steps;
   const stepIndex = (name) => {
@@ -377,7 +461,10 @@ test('module render from the packed tarball provides offline Nx targets without 
   assert.match(moduleReadme, /NPM_REGISTRY_URL/);
   assert.match(moduleReadme, /NPM_TOKEN/);
   assert.match(moduleReadme, /@mood481\/starter-cli-go/);
-  assert.match(moduleReadme, /this module's path/);
+  assert.match(moduleReadme, /explicit module path/);
+  assert.match(moduleReadme, /apps\/example/);
+  assert.match(moduleReadme, /--target apps\/example/);
+  assert.match(moduleReadme, /--set MODULE_PATH=apps\/example/);
   assert.match(moduleReadme, /package\.json\.packageManager/);
   assert.match(
     moduleReadme,
@@ -642,6 +729,16 @@ async function assertEmptyModuleCache(env) {
 
 async function assertNoProjectJSON(directory) {
   assert.equal(await exists(join(directory, 'project.json')), false);
+}
+
+async function assertEditorConfig(directory, expected) {
+  assert.equal(
+    await exists(join(directory, '.editorconfig')),
+    expected,
+    expected
+      ? 'standalone render must include its own .editorconfig'
+      : 'module render must not install its own .editorconfig',
+  );
 }
 
 async function assertNoPlaceholders(directory) {
