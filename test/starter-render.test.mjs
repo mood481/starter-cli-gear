@@ -124,10 +124,16 @@ test('rendered CLI package builds four offline binaries and packs without a regi
   assert.equal(usage.stdout, '');
   assert.notEqual(usage.stderr, '');
 
-  run('npm', ['pack', '--offline'], {cwd: output, env: {...env, npm_config_offline: 'true'}});
-  const archives = (await readdir(output)).filter((entry) => entry.endsWith('.tgz'));
-  assert.equal(archives.length, 1, 'npm pack must create exactly one CLI tarball');
-  const archivePath = join(output, archives[0]);
+  await mkdir(join(output, 'dist'), {recursive: true});
+  run('npm', ['pack', '--offline', '--pack-destination', 'dist'], {cwd: output, env: {...env, npm_config_offline: 'true'}});
+  const archives = (await readdir(join(output, 'dist'))).filter((entry) => entry.endsWith('.tgz'));
+  assert.equal(archives.length, 1, 'npm pack must create exactly one CLI tarball in dist');
+  assert.deepEqual(
+    (await readdir(output)).filter((entry) => entry.endsWith('.tgz')),
+    [],
+    'npm pack must not leave a tarball in the project root',
+  );
+  const archivePath = join(output, 'dist', archives[0]);
   const expected = [
     'package/README.md',
     'package/package.json',
@@ -394,7 +400,7 @@ test('module render from the packed tarball provides offline Nx targets without 
   assert.deepEqual(runCommands(packageStep), [
     'pnpm test',
     'pnpm run build:binaries',
-    'pnpm pack',
+    'pnpm pack --pack-destination dist',
   ]);
 
   const tagStep = steps[stepIndex('Verify release tag')];
@@ -412,6 +418,8 @@ test('module render from the packed tarball provides offline Nx targets without 
     NPM_REGISTRY_URL: '${{ vars.NPM_REGISTRY_URL }}',
   });
   assert.match(publishStep.run, /pnpm publish "\$\{tarballs\[0\]\}"/);
+  assert.match(publishStep.run, /tarballs=\(\.\/dist\/\*\.tgz\)/);
+  assert.doesNotMatch(publishStep.run, /tarballs=\(\.\/\*\.tgz\)/);
   assert.match(publishStep.run, /--registry "\$registry"/);
   assert.match(publishStep.run, /--access public/);
   assert.match(publishStep.run, /--no-git-checks/);
@@ -479,9 +487,10 @@ test('module render from the packed tarball provides offline Nx targets without 
       `module README must document the ${targetName} Nx target`,
     );
   }
-  for (const command of ['pnpm test', 'pnpm run build:binaries', 'pnpm pack']) {
+  for (const command of ['pnpm test', 'pnpm run build:binaries', 'pnpm pack --pack-destination dist']) {
     assert.match(moduleReadme, new RegExp(escapeRegExp(command)));
   }
+  assert.match(moduleReadme, /\.\/dist\/<tarball-created-above>\.tgz/);
   const documentedReleaseCheck = moduleReadme.match(/^pnpm run release:check (\S+)$/m);
   assert.ok(documentedReleaseCheck, 'module README must document the release:check command');
   assert.match(
@@ -495,6 +504,17 @@ test('module render from the packed tarball provides offline Nx targets without 
   assert.equal(cliPackage.name, '@example/module-cli');
   assert.equal(cliPackage.private, false, 'the module CLI package must be publishable');
   assert.equal(cliPackage.bin[cliName], 'bin/launch.mjs');
+
+  const moduleIgnore = (await readFile(join(moduleRoot, '.gitignore'), 'utf8'))
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+  for (const pattern of [cliName, 'bin/dist/', 'dist/']) {
+    assert.ok(moduleIgnore.includes(pattern), `module .gitignore must ignore ${pattern}`);
+  }
+  for (const pattern of ['*.tgz', `bin/${cliName}-*`, '.idea/', '.vscode/*', '.DS_Store']) {
+    assert.ok(!moduleIgnore.includes(pattern), `module .gitignore must not contain ${pattern}`);
+  }
 
   const project = JSON.parse(await readFile(join(moduleRoot, 'project.json'), 'utf8'));
   assert.equal(project.name, projectSlug);
@@ -514,11 +534,27 @@ test('module render from the packed tarball provides offline Nx targets without 
   }
   run('npm', ['test'], {cwd: moduleRoot, env});
   run('npm', ['run', 'build:binaries'], {cwd: moduleRoot, env: {...env, CLI_REVISION: 'test-revision'}});
-  run('npm', ['pack', '--offline'], {cwd: moduleRoot, env: {...env, npm_config_offline: 'true'}});
-  assert.equal(
-    (await readdir(moduleRoot)).filter((entry) => entry.endsWith('.tgz')).length,
-    1,
-    'module packaging must create exactly one tarball',
+  run('pnpm', ['pack', '--pack-destination', 'dist'], {cwd: moduleRoot, env});
+  const moduleTarballs = (await readdir(join(moduleRoot, 'dist'))).filter((entry) => entry.endsWith('.tgz'));
+  assert.equal(moduleTarballs.length, 1, 'pnpm pack must create exactly one tarball in dist');
+  assert.deepEqual(
+    (await readdir(moduleRoot)).filter((entry) => entry.endsWith('.tgz')),
+    [],
+    'module packaging must not leave a tarball in the module root',
+  );
+  const moduleListing = run('tar', ['-tzf', join(moduleRoot, 'dist', moduleTarballs[0])])
+    .stdout.trim().split('\n').sort();
+  assert.deepEqual(
+    moduleListing,
+    [
+      'package/README.md',
+      'package/package.json',
+      'package/bin/launch.mjs',
+      ...['linux', 'darwin'].flatMap((platform) => ['amd64', 'arm64'].map(
+        (arch) => `package/bin/dist/${cliName}-${platform}-${arch}`,
+      )),
+    ].sort(),
+    'the module tarball must contain only the launcher and native binaries',
   );
 
   const moduleLaunch = join(moduleRoot, 'bin', 'launch.mjs');
@@ -576,11 +612,14 @@ async function assertStandaloneReleaseFiles(directory) {
     'go vet ./...',
     'npm test',
     'npm run build:binaries',
-    'npm pack --offline',
+    'mkdir -p dist',
+    'npm pack --offline --pack-destination dist',
   ]) {
     assert.match(workflow, new RegExp(`^          ${escapeRegExp(command)}$`, 'm'));
   }
   assert.match(workflow, /node scripts\/check-release-tag\.mjs "\$RELEASE_TAG"/);
+  assert.match(workflow, /tarballs=\(\.\/dist\/\*\.tgz\)/);
+  assert.doesNotMatch(workflow, /tarballs=\(\.\/\*\.tgz\)/);
   assert.match(workflow, /NPM_REGISTRY_URL/);
   assert.match(workflow, /secrets\.NPM_TOKEN/);
   assert.match(workflow, /npm publish/);
@@ -623,8 +662,19 @@ async function assertStandaloneReleaseFiles(directory) {
   assert.match(readme, /npm run release:check -- v0\.1\.0/);
   assert.match(readme, /go build -o/);
   assert.match(readme, /npm run build:binaries/);
+  assert.match(readme, /npm pack --offline --pack-destination dist/);
+  assert.match(readme, /\.\/dist\/<tarball-created-above>\.tgz/);
   assert.match(readme, /bin\/dist\//);
   assert.doesNotMatch(readme, /module overlay|Nx target/);
+
+  const cliName = Object.keys(manifest.bin)[0];
+  const standaloneIgnore = (await readFile(join(directory, '.gitignore'), 'utf8'))
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+  for (const pattern of ['dist/', cliName]) {
+    assert.ok(standaloneIgnore.includes(pattern), `standalone .gitignore must ignore ${pattern}`);
+  }
 }
 
 async function assertRenderedGoModule(directory, {goModule, cliName, projectName}) {

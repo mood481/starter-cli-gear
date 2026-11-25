@@ -51,12 +51,14 @@ Build the four binaries offline and create the tarball:
 
 ```bash
 npm run build:binaries
-npm pack --offline
-npm install ./<tarball-created-above>
+mkdir -p dist
+npm pack --offline --pack-destination dist
+npm install ./dist/<tarball-created-above>.tgz
 ```
 
-Run these packaging commands in the generated project. An installed tarball
-already contains the launcher and prebuilt binaries.
+Run these packaging commands in the generated project. The tarball is written to
+`dist/`. An installed tarball already contains the launcher and prebuilt
+binaries.
 
 `build:binaries` reads the package version from `package.json` and embeds it, so
 update `package.json.version` to change the reported CLI version. It embeds

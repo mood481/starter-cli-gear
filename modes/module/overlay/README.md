@@ -63,12 +63,13 @@ Build the supported native binaries and pack it locally, without a registry:
 
 ```bash
 pnpm run build:binaries
-pnpm pack
-pnpm add ./<tarball-created-above>
+pnpm pack --pack-destination dist
+pnpm add ./dist/<tarball-created-above>.tgz
 ```
 
-Run these packaging commands in the generated module. An installed tarball
-already contains the launcher and prebuilt binaries.
+Run these packaging commands in the generated module. The tarball is written to
+`dist/`. An installed tarball already contains the launcher and prebuilt
+binaries.
 
 The version comes from `package.json.version`. The revision comes from
 `CLI_REVISION` when set, otherwise `dev`; no tag or Git checkout is required.
@@ -135,7 +136,7 @@ Check the release guard and package locally before tagging:
 ```bash
 pnpm test
 pnpm run build:binaries
-pnpm pack
+pnpm pack --pack-destination dist
 pnpm run release:check __PROJECT_SLUG__/v0.1.0
 ```
 

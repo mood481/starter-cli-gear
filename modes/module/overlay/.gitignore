@@ -1,11 +1,6 @@
 # Go build output
 __CLI_NAME__
-bin/__CLI_NAME__-*
-*.tgz
-dist/
-tmp/
+bin/dist/
 
-# Editors and operating systems
-.idea/
-.vscode/*
-.DS_Store
+# Generated package tarballs
+dist/

@@ -56,12 +56,21 @@ in addition to Node.js and pnpm.
 A render produces an npm package for the generated CLI, named by the required
 `CLI_PACKAGE_NAME` placeholder. Its version comes from the generated
 `package.json.version`; local packaging needs no registry, token or publish
-step:
+step. A module render packs with pnpm and a standalone render with npm; both
+write the tarball to `dist/`:
 
 ```bash
+# module
+pnpm run build:binaries
+pnpm pack --pack-destination dist
+
+# standalone
 npm run build:binaries
-npm pack --offline
+mkdir -p dist
+npm pack --offline --pack-destination dist
 ```
+
+Both release workflows locate the single `dist/*.tgz` tarball for publication.
 
 Both modes include a tag-gated GitHub Actions workflow and installation
 instructions. A standalone render places it at the generated project's root and

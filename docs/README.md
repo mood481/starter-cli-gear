@@ -68,10 +68,12 @@ Both modes also render an npm package for the generated CLI. Its name is
 `package.json.version`. `npm run build:binaries` builds offline for
 `linux/amd64`, `linux/arm64`, `darwin/amd64` and `darwin/arm64`, embeds the
 version and a `CLI_REVISION` value or the `dev` fallback, and writes the
-binaries under the ignored `bin/dist/`. `npm pack --offline` produces a tarball
-with `bin/launch.mjs` plus those four binaries in `bin/dist/`. The launcher
-preserves arguments, streams and exit status and rejects other platforms
-explicitly. The Go build does not require Node.js.
+binaries under the ignored `bin/dist/`. Module renders pack with
+`pnpm pack --pack-destination dist`; standalone renders create `dist/` and run
+`npm pack --offline --pack-destination dist`. The resulting tarball in the
+ignored `dist/` contains `bin/launch.mjs` plus those four binaries in
+`bin/dist/`. The launcher preserves arguments, streams and exit status and
+rejects other platforms explicitly. The Go build does not require Node.js.
 
 Both modes include a tag-gated `.github/workflows/npm-release.yml` and
 installation instructions. A standalone render places the workflow at the

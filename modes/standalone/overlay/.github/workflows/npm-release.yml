@@ -37,7 +37,8 @@ jobs:
           go vet ./...
           npm test
           npm run build:binaries
-          npm pack --offline
+          mkdir -p dist
+          npm pack --offline --pack-destination dist
 
       - name: Verify release tag
         if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -72,7 +73,7 @@ jobs:
 
           registry="${NPM_REGISTRY_URL%/}/"
           shopt -s nullglob
-          tarballs=(./*.tgz)
+          tarballs=(./dist/*.tgz)
           shopt -u nullglob
           if [ "${#tarballs[@]}" -ne 1 ]; then
             echo "Expected exactly one npm tarball from the validation step." >&2

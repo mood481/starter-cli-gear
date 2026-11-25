@@ -12,7 +12,7 @@
   "scripts": {
     "build:binaries": "node scripts/build-binaries.mjs",
     "test": "node --test test/*.test.mjs",
-    "pack:local": "npm run build:binaries && npm pack --offline",
+    "pack:local": "npm run build:binaries && mkdir -p dist && npm pack --offline --pack-destination dist",
     "release:check": "node scripts/check-release-tag.mjs"
   },
   "engines": {
