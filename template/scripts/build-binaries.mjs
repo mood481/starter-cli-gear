@@ -25,7 +25,7 @@ function readVersion() {
 function build() {
   const version = readVersion();
   const revision = (process.env.CLI_REVISION ?? '').trim() || 'dev';
-  const binaryDirectory = join(projectRoot, 'bin');
+  const binaryDirectory = join(projectRoot, 'bin', 'dist');
   const ldflags = [
     `-X ${goModule}/internal/cli.version=${version}`,
     `-X ${goModule}/internal/cli.revision=${revision}`,
@@ -57,7 +57,7 @@ function build() {
 
 try {
   build();
-  console.log(`Built ${cliName} for ${targets.map(([platform, arch]) => `${platform}/${arch}`).join(', ')}`);
+  console.log(`Built ${cliName} in bin/dist for ${targets.map(([platform, arch]) => `${platform}/${arch}`).join(', ')}`);
 } catch (error) {
   console.error(`${cliName}: ${error.message}`);
   process.exitCode = 1;

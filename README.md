@@ -75,10 +75,11 @@ workflow fails before publication when either setting is missing.
 
 `build:binaries` targets `linux/amd64`, `linux/arm64`, `darwin/amd64` and
 `darwin/arm64` offline, embeds the package version and `CLI_REVISION` (or the
-`dev` fallback), and stores the binaries under `bin/`. The tarball contains
-`bin/launch.mjs` plus those four binaries. The launcher preserves arguments,
-streams and exit status and rejects unsupported platforms. Node.js is not
-needed for `go build` or for running the Go binary directly.
+`dev` fallback), and stores the binaries in the ignored `bin/dist/`. The
+tarball contains `bin/launch.mjs` plus those four binaries under `bin/dist/`.
+The launcher preserves arguments, streams and exit status and rejects
+unsupported platforms. Node.js is not needed for `go build` or for running the
+Go binary directly.
 
 ### Default render example (module)
 

@@ -83,7 +83,7 @@ test('rendered CLI package builds four offline binaries and packs without a regi
     ['darwin', 'arm64'],
   ];
   for (const [platform, arch] of targets) {
-    const binary = join(output, 'bin', `${cliName}-${platform}-${arch}`);
+    const binary = join(output, 'bin', 'dist', `${cliName}-${platform}-${arch}`);
     const binaryStat = await stat(binary);
     assert.ok((binaryStat.mode & 0o111) !== 0, `${platform}/${arch} binary must be executable`);
     const content = await readFile(binary);
@@ -132,7 +132,7 @@ test('rendered CLI package builds four offline binaries and packs without a regi
     'package/README.md',
     'package/package.json',
     'package/bin/launch.mjs',
-    ...targets.map(([platform, arch]) => `package/bin/${cliName}-${platform}-${arch}`),
+    ...targets.map(([platform, arch]) => `package/bin/dist/${cliName}-${platform}-${arch}`),
   ].sort();
   const listing = run('tar', ['-tzf', archivePath]).stdout.trim().split('\n').sort();
   assert.deepEqual(listing, expected, 'the CLI tarball must contain only the launcher and native binaries');
@@ -466,6 +466,7 @@ test('module render from the packed tarball provides offline Nx targets without 
   assert.match(moduleReadme, /--target apps\/example/);
   assert.match(moduleReadme, /--set MODULE_PATH=apps\/example/);
   assert.match(moduleReadme, /package\.json\.packageManager/);
+  assert.match(moduleReadme, /bin\/dist\//);
   assert.match(
     moduleReadme,
     /Node\.js 24 or newer/,
@@ -519,6 +520,11 @@ test('module render from the packed tarball provides offline Nx targets without 
     1,
     'module packaging must create exactly one tarball',
   );
+
+  const moduleLaunch = join(moduleRoot, 'bin', 'launch.mjs');
+  const moduleVersion = run(process.execPath, [moduleLaunch, 'version'], {cwd: moduleRoot, env});
+  assert.equal(moduleVersion.stdout, `${cliName} version ${cliPackage.version} (test-revision)\n`);
+  assert.equal(moduleVersion.stderr, '');
 
   const documentedTag = documentedReleaseCheck[1];
   const releaseCheckCommand = (tag) => documentedReleaseCheck[0].replace(documentedTag, tag);
@@ -617,6 +623,7 @@ async function assertStandaloneReleaseFiles(directory) {
   assert.match(readme, /npm run release:check -- v0\.1\.0/);
   assert.match(readme, /go build -o/);
   assert.match(readme, /npm run build:binaries/);
+  assert.match(readme, /bin\/dist\//);
   assert.doesNotMatch(readme, /module overlay|Nx target/);
 }
 

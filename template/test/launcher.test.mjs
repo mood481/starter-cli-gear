@@ -22,7 +22,7 @@ test('launcher resolves every packaged target', () => {
   for (const [platform, arch, suffix] of cases) {
     assert.equal(
       resolveBinary(platform, arch),
-      join(projectRoot, 'bin', `${cliName}-${suffix}`),
+      join(projectRoot, 'bin', 'dist', `${cliName}-${suffix}`),
       `unexpected binary for ${platform}/${arch}`,
     );
   }

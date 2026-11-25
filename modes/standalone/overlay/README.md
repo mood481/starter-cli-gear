@@ -64,13 +64,14 @@ tarball already contains the launcher and prebuilt binaries.
 update `package.json.version` to change the reported CLI version. It embeds
 `CLI_REVISION` when set and otherwise the development fallback `dev`; neither a
 Git tag nor a checkout is required. The build targets are `linux/amd64`,
-`linux/arm64`, `darwin/amd64` and `darwin/arm64`, stored under `bin/` as
-`__CLI_NAME__-<os>-<arch>`.
+`linux/arm64`, `darwin/amd64` and `darwin/arm64`, stored under the ignored
+`bin/dist/` as `__CLI_NAME__-<os>-<arch>`.
 
-`bin/launch.mjs` selects the current platform and architecture, forwards all
-arguments, streams and the exit status, and reports a clear error for any other
-target. Installed commands need Node.js; `go build -o __CLI_NAME__ ./cmd/cli`
-and the built binary still work without Node.js.
+`bin/launch.mjs` selects the current platform and architecture from `bin/dist/`,
+forwards all arguments, streams and the exit status, and reports a clear error
+for any other target. Installed commands need Node.js;
+`go build -o __CLI_NAME__ ./cmd/cli` and the built binary still work without
+Node.js.
 
 ## GitHub Actions npm release
 
@@ -119,7 +120,7 @@ performed by this project's workflow and is outside the starter.
 - `vendor/`: vendored Go dependencies used for offline builds.
 - `.editorconfig`: editor configuration owned by this standalone project.
 - `package.json`: local npm package name, version, launcher mapping and files.
-- `bin/launch.mjs`: platform launcher; native binaries are generated beside it.
+- `bin/launch.mjs`: platform launcher; native binaries are generated in `bin/dist/`.
 - `scripts/build-binaries.mjs`: offline four-target build with embedded metadata.
 - `scripts/check-release-tag.mjs`: guard for the `vX.Y.Z` release tag and package version.
 - `.github/workflows/npm-release.yml`: pull request validation and tag-gated npm publication.

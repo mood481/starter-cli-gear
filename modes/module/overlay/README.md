@@ -72,9 +72,10 @@ already contains the launcher and prebuilt binaries.
 
 The version comes from `package.json.version`. The revision comes from
 `CLI_REVISION` when set, otherwise `dev`; no tag or Git checkout is required.
-The launcher `bin/launch.mjs` selects `linux/amd64`, `linux/arm64`,
-`darwin/amd64` or `darwin/arm64` and preserves arguments, streams and exit
-status. The Go build and the generated executable still work without Node.js.
+The four target binaries are written to the ignored `bin/dist/`. The launcher
+`bin/launch.mjs` selects `linux/amd64`, `linux/arm64`, `darwin/amd64` or
+`darwin/arm64` from there and preserves arguments, streams and exit status. The
+Go build and the generated executable still work without Node.js.
 
 ## GitHub Actions npm release
 
@@ -148,7 +149,7 @@ performed by the host repository's workflow and is outside this starter.
 - `project.json`: Nx targets for build, test and vet.
 - `vendor/`: vendored Go dependencies used for offline builds.
 - `package.json`: local npm package name, version, launcher mapping and files.
-- `bin/launch.mjs`: platform launcher; native binaries are generated beside it.
+- `bin/launch.mjs`: platform launcher; native binaries are generated in `bin/dist/`.
 - `scripts/build-binaries.mjs`: offline four-target build with embedded metadata.
 - `scripts/check-release-tag.mjs`: guard for the module's release tag and version.
 - `.github/workflows/npm-release.yml`: workflow to copy into the host root.

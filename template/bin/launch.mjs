@@ -14,7 +14,7 @@ const targets = [
 
 // resolveBinary returns the packaged native binary for a Node platform and
 // architecture. It never falls back to a different target.
-export function resolveBinary(platform, arch, binaryDirectory = dirname(fileURLToPath(import.meta.url))) {
+export function resolveBinary(platform, arch, binaryDirectory = join(dirname(fileURLToPath(import.meta.url)), 'dist')) {
   const targetArch = arch === 'x64' ? 'amd64' : arch;
   if (!targets.some(([targetPlatform, target]) => targetPlatform === platform && target === targetArch)) {
     throw new Error(
@@ -27,7 +27,7 @@ export function resolveBinary(platform, arch, binaryDirectory = dirname(fileURLT
 
 function ensureExecutable(binaryPath) {
   if (!existsSync(binaryPath)) {
-    throw new Error(`missing binary ${binaryPath}; run "npm run build:binaries"`);
+    throw new Error(`missing binary ${binaryPath}; run "build:binaries" with npm or pnpm`);
   }
   try {
     accessSync(binaryPath, constants.X_OK);
