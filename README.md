@@ -39,10 +39,15 @@ The project package manager belongs to its template/overlay and render inputs.
    the receiving workspace root; it must match `paths.target`. Standalone mode
    does not require it.
 3. Provide concrete placeholder values in the relevant render example.
-4. Install authoring dependencies and validate:
+4. Provision the authoring toolchain explicitly, install authoring
+   dependencies from the lockfile, and validate. Authoring requires Node.js
+   `>=24.20.0` (see `.nvmrc`), pnpm `11.25.0` as declared by `packageManager`
+   and activated through Corepack (`corepack enable` followed by
+   `corepack prepare pnpm@11.25.0 --activate`), and Go `1.27` as declared by
+   `template/go.mod`:
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile --ignore-scripts
 pnpm validate
 ```
 
@@ -50,8 +55,19 @@ pnpm validate
 render both modes, including from the `starter-publish pack` tarball, and run
 the generated Go build, tests and vet offline. They also build the generated
 CLI's four npm binaries, pack its package with `npm pack --offline`, and check
-both release workflows and their tag guards. Authoring requires Go 1.27 or newer
-in addition to Node.js and pnpm.
+both release workflows and their tag guards. They also check the authoring
+workflows under `.github/workflows/`.
+
+Ordinary CI (`.github/workflows/ci.yml`) runs the same provisioning and
+`pnpm validate` for pull requests targeting `devel` or `main` and pushes to
+`devel`, with `contents: read` only. It never publishes and never receives the
+write token: installation is anonymous for pull requests, and only a trusted
+non-PR run may use the read-only `GITEA_READ_TOKEN`, scoped to the
+`--ignore-scripts` install step. Missing dependency access fails the job
+visibly instead of skipping validation. The release workflow
+(`.github/workflows/starter-publish.yml`) runs the same gate on the exact tag
+or dispatch commit before planning or publishing; see `docs/publishing.md`
+for local release preparation.
 
 A render produces an npm package for the generated CLI, named by the required
 `CLI_PACKAGE_NAME` placeholder. Its version comes from the generated

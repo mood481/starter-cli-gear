@@ -25,15 +25,33 @@ render wrapper; the publisher does not create it.
 In GitHub, open **Settings → Secrets and variables → Actions**:
 
 - Set secret `GITEA_TOKEN` to a Gitea token with package read/write access.
+  The release workflow scopes it to the **Publish to Gitea** step only; it is
+  never a workflow- or job-wide environment variable and ordinary CI never
+  receives it.
+- Optionally set secret `GITEA_READ_TOKEN` to a read-only Gitea token. Trusted
+  runs use it only for the `--ignore-scripts` dependency-install step
+  (anonymous installation is attempted when it is unset); pull-request runs
+  in ordinary CI stay anonymous. If the registry is unreachable or rejects
+  the install, the step fails visibly instead of skipping validation.
 - Optionally set variable `GITEA_NPM_REGISTRY` to the approved Gitea npm
   endpoint. Default: `https://git.mood481.es/api/packages/mood/npm/`.
 
 The registry scope is configured by `actions/setup-node` at runtime. Do not
 commit an `.npmrc` containing a token; no `.npmrc.example` is required.
 
-The workflow installs dependencies with pnpm, runs `pnpm validate`, checks the
-release plan, and publishes using the configured Gitea token. It has GitHub
-`contents: read` permission. Some pnpm versions can report
+Both workflows provision the authoring toolchain explicitly: Go from
+`template/go.mod` via `actions/setup-go` (`go-version-file: template/go.mod`),
+Node.js `24.20.0` (the declared `>=24.20.0` floor; locally `.nvmrc` selects
+the same), and pnpm `11.25.0` via Corepack (`corepack enable` and
+`corepack prepare pnpm@11.25.0 --activate`, matching `packageManager`). They
+install with `pnpm install --frozen-lockfile --ignore-scripts`.
+
+Ordinary CI (`.github/workflows/ci.yml`) runs `pnpm validate` for pull
+requests targeting `devel` or `main` and pushes to `devel`, with
+`contents: read` only and no publication step. The release workflow runs the
+same gate on the exact commit checked out for the triggering tag or dispatch
+event, then checks the release plan, and only then publishes using the
+scoped Gitea token. It has GitHub `contents: read` permission. Some pnpm versions can report
 `Skipped OIDC: ... INCORRECT_PERMISSIONS` during publication: this indicates
 OIDC-based trusted publishing was unavailable. Our workflow uses
 `GITEA_TOKEN` instead, so this warning alone does not mean publishing failed.
@@ -46,6 +64,7 @@ prerelease versions only in temporary staging; it does not rewrite the
 committed version.
 
 ```bash
+pnpm install --frozen-lockfile --ignore-scripts
 pnpm validate
 pnpm exec starter-publish pack
 pnpm exec starter-publish plan --prerelease devel.0
@@ -55,6 +74,43 @@ pnpm exec starter-publish publish --prerelease devel.0 --dry-run
 The `pack` command creates a tarball under `dist/` by default without
 uploading it. Inspect the packaged contents, especially executable permissions,
 templates, overlays, and special files such as `.gitignore`.
+
+### Local release preparation (no publication)
+
+All release evidence for this starter is obtained locally; publication stays
+an authorized, separately triggered operation. `publish --dry-run` prints the
+plan and neither builds an upload nor contacts the registry, and `pack`
+only writes a local tarball — inspect it separately, for example with
+`tar -tzf dist/<tarball>.tgz`.
+
+Exercise the accepted and rejected plan combinations locally by simulating
+the release-event variables the workflow sets:
+
+```bash
+# Stable tag v0.1.0 -> 0.1.0 on latest
+GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=tag \
+  GITHUB_REF_NAME=v0.1.0 PUBLISH_RELEASE=true \
+  pnpm exec starter-publish plan
+
+# Prerelease tags v0.1.0-devel.0 / v0.1.0-beta.0 -> devel / next dist-tags
+GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=tag \
+  GITHUB_REF_NAME=v0.1.0-beta.0 PUBLISH_RELEASE=true \
+  pnpm exec starter-publish plan
+
+# Manual dispatch suffix -> corresponding prerelease version
+PUBLISH_PRERELEASE=rc.0 pnpm exec starter-publish plan
+
+# Rejected: mismatched tag (v9.9.9), unsupported suffix (--prerelease
+# gamma.0), and a prerelease suffix combined with a release tag.
+```
+
+`pnpm validate` also covers consumption of the starter itself: its tests
+render both modes from the checkout and from a locally packed
+`starter-publish pack` tarball, run the generated projects offline
+(`GOPROXY=off`, vendored Cobra, empty module cache), and check the generated
+CLI packaging and release-workflow contracts, distinguishing the starter
+package from the generated CLI package. A version already present in the
+registry cannot be overwritten; the publisher has no overwrite path.
 
 You can also pack the starter directly using `pnpm pack` when its own
 `package.json.files` is already complete. The publisher's `pack` command
@@ -99,7 +155,12 @@ from a local invocation.
 When you change template or overlay paths in `starter.yaml`, rerun
 `starter-publish install` to synchronize the committed `files` allowlist
 and check the workflow. The publishing commands independently recalculate
-the required source paths when they prepare the temporary package.
+the required source paths when they prepare the temporary package. This
+repository maintains its installed release workflow locally (explicit Go
+provisioning from `template/go.mod` and credential scoping to single steps),
+so review the workflow diff before re-running `install`: the installer
+refuses to replace a diverged publish workflow instead of silently
+overwriting those local specializations.
 
 The published package uses `docs/README.package.md` as its root README
 if that file exists; otherwise, it uses `README.md`. This guide is for

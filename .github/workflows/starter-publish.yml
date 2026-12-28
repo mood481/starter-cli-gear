@@ -18,10 +18,7 @@ jobs:
   publish:
     runs-on: ubuntu-24.04
     env:
-      GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
       GITEA_NPM_REGISTRY: ${{ vars.GITEA_NPM_REGISTRY || 'https://git.mood481.es/api/packages/mood/npm/' }}
-      PUBLISH_RELEASE: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
-      PUBLISH_PRERELEASE: ${{ inputs.prerelease || '' }}
     steps:
       - name: Check out release source
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
@@ -34,29 +31,50 @@ jobs:
             exit 1
           fi
 
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: template/go.mod
+          cache: false
+
       - name: Set up Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          node-version: 24
+          node-version: '24.20.0'
           package-manager-cache: false
           registry-url: ${{ env.GITEA_NPM_REGISTRY }}
           scope: '@mood481'
 
       - name: Enable pnpm
-        run: corepack enable
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.25.0 --activate
 
+      # This workflow runs only on trusted tag/dispatch events. Anonymous
+      # installation is attempted when GITEA_READ_TOKEN is not configured;
+      # when it is, only this read-only token is exposed, and only to the
+      # --ignore-scripts install step. Missing dependency access fails
+      # visibly here instead of skipping validation.
       - name: Install authoring dependencies
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITEA_READ_TOKEN }}
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      # Validate the exact commit checked out for this release event
+      # (the triggering tag or dispatch ref) before planning or publishing.
       - name: Validate starter
         run: pnpm validate
 
       - name: Validate release plan
+        env:
+          PUBLISH_RELEASE: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+          PUBLISH_PRERELEASE: ${{ inputs.prerelease || '' }}
         run: pnpm exec starter-publish plan
 
       - name: Publish to Gitea
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_type == 'tag')
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          PUBLISH_RELEASE: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+          PUBLISH_PRERELEASE: ${{ inputs.prerelease || '' }}
         run: pnpm exec starter-publish publish
