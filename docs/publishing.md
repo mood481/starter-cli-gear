@@ -66,10 +66,15 @@ committed version.
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm validate
-pnpm exec starter-publish pack
-pnpm exec starter-publish plan --prerelease devel.0
-pnpm exec starter-publish publish --prerelease devel.0 --dry-run
+./node_modules/.bin/starter-publish pack
+./node_modules/.bin/starter-publish plan --prerelease devel.0
+./node_modules/.bin/starter-publish publish --prerelease devel.0 --dry-run
 ```
+
+For these local checks, invoke the installed binary directly rather than
+through `pnpm exec`: the `pnpm exec` wrapper can run a lockfile
+supply-chain policy check that contacts the registry, so evidence gathered
+that way would not be local.
 
 The `pack` command creates a tarball under `dist/` by default without
 uploading it. Inspect the packaged contents, especially executable permissions,
@@ -90,15 +95,15 @@ the release-event variables the workflow sets:
 # Stable tag v0.1.0 -> 0.1.0 on latest
 GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=tag \
   GITHUB_REF_NAME=v0.1.0 PUBLISH_RELEASE=true \
-  pnpm exec starter-publish plan
+  ./node_modules/.bin/starter-publish plan
 
 # Prerelease tags v0.1.0-devel.0 / v0.1.0-beta.0 -> devel / next dist-tags
 GITHUB_ACTIONS=true GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=tag \
   GITHUB_REF_NAME=v0.1.0-beta.0 PUBLISH_RELEASE=true \
-  pnpm exec starter-publish plan
+  ./node_modules/.bin/starter-publish plan
 
 # Manual dispatch suffix -> corresponding prerelease version
-PUBLISH_PRERELEASE=rc.0 pnpm exec starter-publish plan
+PUBLISH_PRERELEASE=rc.0 ./node_modules/.bin/starter-publish plan
 
 # Rejected: mismatched tag (v9.9.9), unsupported suffix (--prerelease
 # gamma.0), and a prerelease suffix combined with a release tag.

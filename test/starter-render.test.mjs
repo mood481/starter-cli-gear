@@ -15,9 +15,16 @@ let packedStarterRoot;
 let goSequence = 0;
 
 before(async () => {
-  workRoot = await mkdtemp(join(repoRoot, 'tmp', 'starter-render-test-'));
+  // tmp/ is git-ignored, so create it here: validation must work from a
+  // clean checkout where it does not exist yet.
+  const tmpRoot = join(repoRoot, 'tmp');
+  await mkdir(tmpRoot, {recursive: true});
+  workRoot = await mkdtemp(join(tmpRoot, 'starter-render-test-'));
   const packOutput = join(workRoot, 'pack');
-  run('pnpm', ['exec', 'starter-publish', 'pack', '--output', packOutput]);
+  // Invoke the installed local binary directly. The `pnpm exec` wrapper
+  // runs a lockfile policy check that can contact the npm registry, which
+  // would make this local validation evidence non-local.
+  run(join(repoRoot, 'node_modules', '.bin', 'starter-publish'), ['pack', '--output', packOutput]);
 
   const archives = (await readdir(packOutput)).filter((entry) => entry.endsWith('.tgz'));
   assert.equal(archives.length, 1, 'starter-publish pack must create exactly one tarball');
