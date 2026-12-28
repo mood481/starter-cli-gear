@@ -64,15 +64,18 @@ prerelease versions only in temporary staging; it does not rewrite the
 committed version.
 
 ```bash
-pnpm install --frozen-lockfile --ignore-scripts
+pnpm install --frozen-lockfile --ignore-scripts --offline
 pnpm validate
 ./node_modules/.bin/starter-publish pack
 ./node_modules/.bin/starter-publish plan --prerelease devel.0
 ./node_modules/.bin/starter-publish publish --prerelease devel.0 --dry-run
 ```
 
-For these local checks, invoke the installed binary directly rather than
-through `pnpm exec`: the `pnpm exec` wrapper can run a lockfile
+These local checks stay offline. Install with `--offline` so the install
+uses only the local pnpm store and fails visibly, reporting the missing
+prerequisite, instead of contacting the registry when the dependencies have
+not been provisioned there yet. Invoke the installed binary directly rather
+than through `pnpm exec`: the `pnpm exec` wrapper can run a lockfile
 supply-chain policy check that contacts the registry, so evidence gathered
 that way would not be local.
 

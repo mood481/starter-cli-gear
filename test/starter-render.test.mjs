@@ -605,6 +605,56 @@ test('module render from the packed tarball provides offline Nx targets without 
   assert.equal(exampleJSON.stderr, '');
 });
 
+test('module render from the checkout builds, tests and vets offline without touching the host root', async () => {
+  const hostRoot = join(workRoot, 'module-checkout-host');
+  await mkdir(hostRoot, {recursive: true});
+  const markerPath = join(hostRoot, 'host-marker.txt');
+  await writeFile(markerPath, 'host content\n', 'utf8');
+
+  renderStarter({
+    starterRoot: repoRoot,
+    mode: 'module',
+    output: hostRoot,
+    target: 'apps/example',
+    placeholders: {
+      PROJECT_NAME: 'Checkout Module Project',
+      PROJECT_SLUG: 'checkout-module',
+      PROJECT_DESCRIPTION: 'Checkout module description.',
+      GO_MODULE: 'example.com/checkout-module/cli',
+      CLI_NAME: 'checkout-module-cli',
+      CLI_PACKAGE_NAME: '@example/checkout-module-cli',
+      MODULE_PATH: 'apps/example',
+    },
+  });
+
+  assert.equal(await readFile(markerPath, 'utf8'), 'host content\n', 'render changed a host root file');
+  assert.deepEqual((await readdir(hostRoot)).sort(), ['apps', 'host-marker.txt']);
+
+  const moduleRoot = join(hostRoot, 'apps', 'example');
+  const goMod = await readFile(join(moduleRoot, 'go.mod'), 'utf8');
+  assert.equal(goMod.split('\n')[0], 'module example.com/checkout-module/cli');
+  await assertNoPlaceholders(moduleRoot);
+  await assertEditorConfig(moduleRoot, false);
+
+  const workflow = parseYaml(await readFile(join(moduleRoot, '.github', 'workflows', 'npm-release.yml'), 'utf8'));
+  assert.equal(
+    workflow.env.MODULE_PATH,
+    'apps/example',
+    'the workflow must use the explicit module path rather than PROJECT_SLUG',
+  );
+
+  const env = createGoEnvironment('module-checkout');
+  run('go', ['test', './...'], {cwd: moduleRoot, env});
+  run('go', ['vet', './...'], {cwd: moduleRoot, env});
+  run('go', ['build', '-o', 'checkout-module-cli', './cmd/cli'], {cwd: moduleRoot, env});
+  await assertEmptyModuleCache(env);
+
+  const binary = join(moduleRoot, 'checkout-module-cli');
+  const exampleJSON = run(binary, ['example', '--json']);
+  assert.equal(exampleJSON.stdout, '{"message":"hello"}\n');
+  assert.equal(exampleJSON.stderr, '');
+});
+
 async function assertStandaloneReleaseFiles(directory) {
   const workflowPath = join(directory, '.github', 'workflows', 'npm-release.yml');
   assert.ok(await exists(workflowPath), 'standalone render must include the workflow at the project root');
