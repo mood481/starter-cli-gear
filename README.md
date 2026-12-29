@@ -60,10 +60,11 @@ workflows under `.github/workflows/`.
 
 Ordinary CI (`.github/workflows/ci.yml`) runs the same provisioning and
 `pnpm validate` for pull requests targeting `devel` or `main` and pushes to
-`devel`, with `contents: read` only. It never publishes and never receives the
-write token: installation is anonymous for pull requests, and only a trusted
-non-PR run may use the read-only `GITEA_READ_TOKEN`, scoped to the
-`--ignore-scripts` install step. Missing dependency access fails the job
+`devel`, with `contents: read` only. It never publishes: installation is
+anonymous for pull requests, and only a trusted non-PR run may use a token
+scoped to the `--ignore-scripts` install step — the optional read-only
+`GITEA_READ_TOKEN` when configured, otherwise `GITEA_TOKEN` as fallback.
+Missing dependency access fails the job
 visibly instead of skipping validation. The release workflow
 (`.github/workflows/starter-publish.yml`) runs the same gate on the exact tag
 or dispatch commit before planning or publishing; see `docs/publishing.md`

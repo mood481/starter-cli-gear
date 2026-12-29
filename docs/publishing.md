@@ -25,14 +25,15 @@ render wrapper; the publisher does not create it.
 In GitHub, open **Settings → Secrets and variables → Actions**:
 
 - Set secret `GITEA_TOKEN` to a Gitea token with package read/write access.
-  The release workflow scopes it to the **Publish to Gitea** step only; it is
-  never a workflow- or job-wide environment variable and ordinary CI never
-  receives it.
+  The release workflow scopes it to the **Publish to Gitea** step and, as a
+  fallback (see below), to the dependency-install step of trusted runs; it is
+  never a workflow- or job-wide environment variable.
 - Optionally set secret `GITEA_READ_TOKEN` to a read-only Gitea token. Trusted
-  runs use it only for the `--ignore-scripts` dependency-install step
-  (anonymous installation is attempted when it is unset); pull-request runs
-  in ordinary CI stay anonymous. If the registry is unreachable or rejects
-  the install, the step fails visibly instead of skipping validation.
+  runs prefer it for the `--ignore-scripts` dependency-install step and fall
+  back to `GITEA_TOKEN` when it is unset (anonymous installation is attempted
+  only when neither is configured); pull-request runs in ordinary CI stay
+  anonymous. If the registry is unreachable or rejects the install, the step
+  fails visibly instead of skipping validation.
 - Optionally set variable `GITEA_NPM_REGISTRY` to the approved Gitea npm
   endpoint. Default: `https://git.mood481.es/api/packages/mood/npm/`.
 

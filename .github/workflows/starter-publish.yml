@@ -51,13 +51,14 @@ jobs:
           corepack prepare pnpm@11.25.0 --activate
 
       # This workflow runs only on trusted tag/dispatch events. Anonymous
-      # installation is attempted when GITEA_READ_TOKEN is not configured;
-      # when it is, only this read-only token is exposed, and only to the
-      # --ignore-scripts install step. Missing dependency access fails
-      # visibly here instead of skipping validation.
+      # installation is attempted when neither token is configured; the
+      # optional read-only GITEA_READ_TOKEN is preferred, with GITEA_TOKEN
+      # as fallback, exposed only to the --ignore-scripts install step.
+      # Missing dependency access fails visibly here instead of skipping
+      # validation.
       - name: Install authoring dependencies
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITEA_READ_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITEA_READ_TOKEN || secrets.GITEA_TOKEN }}
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       # Validate the exact commit checked out for this release event

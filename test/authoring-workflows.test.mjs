@@ -70,7 +70,6 @@ test('ordinary CI validates PRs and devel pushes from provisioned toolchains wit
   assert.deepEqual(workflow.permissions, {contents: 'read'});
   assert.doesNotMatch(text, /pull_request_target/, 'untrusted PR code must never build under pull_request_target');
   assert.doesNotMatch(text, /starter-publish publish|pnpm publish|npm publish/, 'ordinary CI must not publish');
-  assert.doesNotMatch(text, /secrets\.GITEA_TOKEN/, 'ordinary CI must not access the write token');
 
   for (const job of Object.values(workflow.jobs)) {
     assert.doesNotMatch(JSON.stringify(job.env ?? {}), /secrets\./, 'credentials must not be job-wide');
@@ -78,10 +77,16 @@ test('ordinary CI validates PRs and devel pushes from provisioned toolchains wit
 
   const steps = stepsOf(workflow);
   const {installStep, validateStep} = assertCommonToolchain(steps);
-  // PR runs stay anonymous; only trusted non-PR runs may use the read-only
-  // token, and only for the --ignore-scripts install step.
-  assert.match(installStep.env.NODE_AUTH_TOKEN, /GITEA_READ_TOKEN/);
+  // PR runs stay anonymous; only trusted non-PR runs may use a token, and
+  // only for the --ignore-scripts install step: the optional read-only
+  // GITEA_READ_TOKEN when configured, otherwise GITEA_TOKEN as fallback.
+  assert.match(installStep.env.NODE_AUTH_TOKEN, /secrets\.GITEA_READ_TOKEN \|\| secrets\.GITEA_TOKEN/);
   assert.match(installStep.env.NODE_AUTH_TOKEN, /pull_request/);
+  for (const step of steps) {
+    if (step !== installStep) {
+      assert.doesNotMatch(JSON.stringify(step), /secrets\.GITEA_TOKEN/, `ordinary CI must scope the fallback token to the install step (${step.name})`);
+    }
+  }
   assert.ok(steps.indexOf(installStep) < steps.indexOf(validateStep));
 });
 
@@ -103,8 +108,9 @@ test('release workflow provisions the same toolchain, validates the release comm
 
   const steps = job.steps;
   const {installStep, validateStep} = assertCommonToolchain(steps);
-  assert.match(installStep.env.NODE_AUTH_TOKEN, /secrets\.GITEA_READ_TOKEN/);
-  assert.doesNotMatch(installStep.env.NODE_AUTH_TOKEN, /GITEA_TOKEN(?!_READ)/);
+  // Install prefers the optional read-only token and falls back to
+  // GITEA_TOKEN only when the read token is not configured.
+  assert.match(installStep.env.NODE_AUTH_TOKEN, /secrets\.GITEA_READ_TOKEN \|\| secrets\.GITEA_TOKEN/);
 
   const planStep = stepNamed(steps, 'Validate release plan');
   assert.match(planStep.run, /starter-publish plan/);
@@ -117,8 +123,8 @@ test('release workflow provisions the same toolchain, validates the release comm
   assert.ok(steps.indexOf(planStep) < steps.indexOf(publishStep), 'plan must precede publication');
 
   for (const step of steps) {
-    if (step !== publishStep) {
-      assert.doesNotMatch(JSON.stringify(step), /GITEA_TOKEN(?!_READ)/, `write token must stay scoped to publishing (${step.name})`);
+    if (step !== publishStep && step !== installStep) {
+      assert.doesNotMatch(JSON.stringify(step), /GITEA_TOKEN(?!_READ)/, `write token must stay scoped to publishing and the fallback install step (${step.name})`);
     }
   }
 });
