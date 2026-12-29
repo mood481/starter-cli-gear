@@ -99,11 +99,23 @@ async function main() {
     return 1;
   }
   if (result.signal !== null && result.signal !== undefined) {
-    // Preserve actual signal termination: the handlers installed by
-    // runBinary have been removed, so re-raising the child's signal makes
-    // this process terminate the same way. The return is only a fallback
-    // for a disposition that does not terminate the process.
-    process.kill(process.pid, result.signal);
+    // Preserve actual signal termination by re-raising the child's signal
+    // in this process (the runBinary handlers have already been removed).
+    // Node starts with SIGPIPE ignored, and special-cases some other
+    // signals, so a bare re-raise can leave this process alive to fall
+    // through to exit 1. Registering and then removing a listener restores
+    // the default disposition, so the re-raise terminates this process the
+    // same way as the child. The return is only a fallback for a
+    // disposition that does not terminate the process.
+    const signal = result.signal;
+    try {
+      process.removeAllListeners(signal);
+      process.on(signal, () => {});
+      process.removeAllListeners(signal);
+    } catch {
+      // SIGKILL and SIGSTOP cannot be listened to; they act by default.
+    }
+    process.kill(process.pid, signal);
     return 1;
   }
   return result.code ?? 1;

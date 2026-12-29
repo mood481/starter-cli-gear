@@ -44,20 +44,17 @@ test('launcher rejects unsupported platforms and architectures', () => {
 });
 
 // The fake child is a controlled stand-in for the compiled binary: it
-// signals readiness through a file handshake, records every signal it
-// receives, and depending on FAKE_CHILD_MODE either cooperates by exiting
-// 1 after cleanup output, terminates itself with the received signal, or
-// exits 7 immediately. It is generated in a temporary directory and is
-// never part of the distributed package.
+// installs its signal handlers before publishing readiness through a file
+// handshake, so a signal sent after readiness is always handled. It records
+// every signal it receives, and depending on FAKE_CHILD_MODE either
+// cooperates by exiting 1 after cleanup output, terminates itself with the
+// received signal, terminates itself with SIGPIPE (as a native binary
+// writing to a closed pipe would), or exits 7 immediately. It is generated
+// in a temporary directory and is never part of the distributed package.
 const fakeChildSource = [
   "import {appendFileSync, writeFileSync} from 'node:fs';",
   '',
-  'writeFileSync(process.env.FAKE_CHILD_PID, `${process.pid}\\n`);',
-  "writeFileSync(process.env.FAKE_CHILD_READY, 'ready\\n');",
   "const mode = process.env.FAKE_CHILD_MODE ?? '';",
-  "if (mode === 'exit7') {",
-  '  process.exit(7);',
-  '}',
   'const handler = (signal) => {',
   "  appendFileSync(process.env.FAKE_CHILD_MARKER, `${signal}\\n`);",
   '  process.stdout.write(`cleaned:${signal}\\n`);',
@@ -66,10 +63,21 @@ const fakeChildSource = [
   '    process.kill(process.pid, signal);',
   '    return;',
   '  }',
+  "  if (mode === 'sigpipe') {",
+  "    process.on('SIGPIPE', () => {});",
+  "    process.removeAllListeners('SIGPIPE');",
+  "    process.kill(process.pid, 'SIGPIPE');",
+  '    return;',
+  '  }',
   '  process.exit(1);',
   '};',
   "process.on('SIGINT', handler);",
   "process.on('SIGTERM', handler);",
+  "if (mode === 'exit7') {",
+  '  process.exit(7);',
+  '}',
+  'writeFileSync(process.env.FAKE_CHILD_PID, `${process.pid}\\n`);',
+  "writeFileSync(process.env.FAKE_CHILD_READY, 'ready\\n');",
   'setInterval(() => {}, 1000);',
   '',
 ].join('\n');
@@ -190,6 +198,18 @@ test('launcher preserves actual signal termination of the child', {skip: hostSki
 
   assert.equal(await readFile(markerPath, 'utf8'), 'SIGTERM\n', 'the child must receive the forwarded signal');
   assert.deepEqual(result, {code: null, signal: 'SIGTERM'}, 'the launcher must terminate with the child signal');
+});
+
+test('launcher preserves SIGPIPE termination of the child', {skip: hostSkip}, async (t) => {
+  const {launchPath, env, readyPath, markerPath} = await setupFakeLauncher(t, {mode: 'sigpipe'});
+  const launcher = startLauncher(launchPath, env);
+
+  await waitForFile(readyPath);
+  launcher.child.kill('SIGTERM');
+  const result = await waitForClose(launcher.child);
+
+  assert.equal(await readFile(markerPath, 'utf8'), 'SIGTERM\n', 'the child must receive the forwarded signal');
+  assert.deepEqual(result, {code: null, signal: 'SIGPIPE'}, 'the launcher must terminate with SIGPIPE, not exit 1');
 });
 
 test('launcher preserves a normal child exit status', {skip: hostSkip}, async (t) => {
