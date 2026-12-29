@@ -49,6 +49,18 @@ Run the built command with `./__CLI_NAME__ --help`. The CLI also provides
 Success exits `0`, invalid usage exits `2`, and execution failures exit `1`;
 diagnostics are written to stderr.
 
+Commands receive a context through Cobra (`cmd.Context()`). `cli.Run`
+requires a non-nil context, and `main` supplies one canceled by SIGINT or
+SIGTERM before passing it to `cli.Run`, so the entry point, cancellation
+cleanup and signal-handling restoration finish before `os.Exit`. New
+commands should cooperate with that context: observe
+`cmd.Context().Done()` or `cmd.Context().Err()`, pass the context to
+downstream work, and clean up their own resources and descendants before
+returning. Cancellation and deadline failures return the context error,
+exit `1` with a diagnostic on stderr, and are never reported as success;
+diagnostics stay out of structured stdout. Do not store the context in a
+struct.
+
 Set the build version and revision with linker flags:
 
 ```bash
@@ -75,8 +87,13 @@ The version comes from `package.json.version`. The revision comes from
 `CLI_REVISION` when set, otherwise `dev`; no tag or Git checkout is required.
 The four target binaries are written to the ignored `bin/dist/`. The launcher
 `bin/launch.mjs` selects `linux/amd64`, `linux/arm64`, `darwin/amd64` or
-`darwin/arm64` from there and preserves arguments, streams and exit status. The
-Go build and the generated executable still work without Node.js.
+`darwin/arm64` from there, preserves arguments and streams, forwards direct
+SIGINT and SIGTERM to the running binary and waits for it, and preserves its
+exit status (including a cooperative cancellation exit `1`) or its actual
+signal termination; spawn failures are reported without hanging. The launcher
+does not manage the binary's own descendants or process groups; commands
+remain responsible for work they start. The Go build and the generated
+executable still work without Node.js.
 
 ## GitHub Actions npm release
 

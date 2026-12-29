@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import {spawnSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import {accessSync, chmodSync, constants, existsSync, realpathSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -36,7 +36,54 @@ function ensureExecutable(binaryPath) {
   }
 }
 
-function main() {
+// runBinary starts the native binary with inherited streams and forwards
+// direct SIGINT/SIGTERM received by this launcher to the live child. It
+// resolves exactly once — on spawn error or on close — with the child's
+// exit code or terminating signal, and removes its signal handlers before
+// resolving so no handler outlives the child or finalizes twice.
+function runBinary(binaryPath, args) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(binaryPath, args, {stdio: 'inherit'});
+    } catch (error) {
+      resolve({error});
+      return;
+    }
+
+    let settled = false;
+    const finish = (result) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      process.removeListener('SIGINT', onSigint);
+      process.removeListener('SIGTERM', onSigterm);
+      resolve(result);
+    };
+    const forward = (signal) => {
+      if (settled || child.exitCode !== null || child.signalCode !== null) {
+        return;
+      }
+      try {
+        child.kill(signal);
+      } catch {
+        // The child exited between the check and the kill; its close event
+        // settles this promise, so there is nothing else to do.
+      }
+    };
+    const onSigint = () => forward('SIGINT');
+    const onSigterm = () => forward('SIGTERM');
+
+    process.on('SIGINT', onSigint);
+    process.on('SIGTERM', onSigterm);
+
+    child.once('error', (error) => finish({error}));
+    child.once('close', (code, signal) => finish({code, signal}));
+  });
+}
+
+async function main() {
   let binaryPath;
   try {
     binaryPath = resolveBinary(process.platform, process.arch);
@@ -46,19 +93,31 @@ function main() {
     return 1;
   }
 
-  const result = spawnSync(binaryPath, process.argv.slice(2), {stdio: 'inherit'});
+  const result = await runBinary(binaryPath, process.argv.slice(2));
   if (result.error !== undefined) {
     console.error(`${cliName}: cannot run ${binaryPath}: ${result.error.message}`);
     return 1;
   }
-  if (result.signal !== null) {
+  if (result.signal !== null && result.signal !== undefined) {
+    // Preserve actual signal termination: the handlers installed by
+    // runBinary have been removed, so re-raising the child's signal makes
+    // this process terminate the same way. The return is only a fallback
+    // for a disposition that does not terminate the process.
     process.kill(process.pid, result.signal);
     return 1;
   }
-  return result.status ?? 1;
+  return result.code ?? 1;
 }
 
 const invokedPath = process.argv[1];
 if (invokedPath !== undefined && realpathSync(invokedPath) === fileURLToPath(import.meta.url)) {
-  process.exitCode = main();
+  main().then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (error) => {
+      console.error(`${cliName}: ${error.message}`);
+      process.exitCode = 1;
+    },
+  );
 }

@@ -15,7 +15,10 @@ func newExampleCommand(out io.Writer) *cobra.Command {
 		Use:   "example",
 		Short: "Print an example message",
 		Args:  noArgs,
-		RunE: func(_ *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := contextErr(cmd); err != nil {
+				return err
+			}
 			if jsonOutput {
 				if err := json.NewEncoder(out).Encode(exampleMessage{Message: "hello"}); err != nil {
 					return fmt.Errorf("write example output: %w", err)

@@ -102,8 +102,15 @@ workflow fails before publication when either setting is missing.
 `darwin/arm64` offline, embeds the package version and `CLI_REVISION` (or the
 `dev` fallback), and stores the binaries in the ignored `bin/dist/`. The
 tarball contains `bin/launch.mjs` plus those four binaries under `bin/dist/`.
-The launcher preserves arguments, streams and exit status and rejects
-unsupported platforms. Node.js is not needed for `go build` or for running the
+The launcher preserves arguments and streams, forwards direct SIGINT and
+SIGTERM to the running binary and waits for it, preserves its exit status
+(including a cooperative cancellation exit `1`) or signal termination, and
+rejects unsupported platforms. It does not manage the binary's descendants
+or process groups. Generated commands receive a context through Cobra
+(`cmd.Context()`) from a non-nil `cli.Run` argument that `main` cancels on
+SIGINT/SIGTERM; they cooperate by observing the context and cleaning up
+their own work, and cancellation or deadline failures exit `1` with the
+diagnostic on stderr. Node.js is not needed for `go build` or for running the
 Go binary directly.
 
 ### Default render example (module)

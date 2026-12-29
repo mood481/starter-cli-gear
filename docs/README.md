@@ -72,8 +72,15 @@ binaries under the ignored `bin/dist/`. Module renders pack with
 `pnpm pack --pack-destination dist`; standalone renders create `dist/` and run
 `npm pack --offline --pack-destination dist`. The resulting tarball in the
 ignored `dist/` contains `bin/launch.mjs` plus those four binaries in
-`bin/dist/`. The launcher preserves arguments, streams and exit status and
-rejects other platforms explicitly. The Go build does not require Node.js.
+`bin/dist/`. The launcher preserves arguments and streams, forwards direct
+SIGINT and SIGTERM to the running binary and waits for it, preserves its
+exit status (including a cooperative cancellation exit `1`) or signal
+termination, and rejects other platforms explicitly; it does not manage the
+binary's descendants or process groups. Generated commands receive a
+context through Cobra (`cmd.Context()`) from the non-nil `cli.Run` argument
+that `main` cancels on SIGINT/SIGTERM, cooperate by observing it and
+cleaning up their own work, and report cancellation or deadline failures
+as exit `1` with the diagnostic on stderr. The Go build does not require Node.js.
 
 Both modes include a tag-gated `.github/workflows/npm-release.yml` and
 installation instructions. A standalone render places the workflow at the

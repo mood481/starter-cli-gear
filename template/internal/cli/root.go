@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,13 +10,22 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Run executes the CLI with explicit arguments and writers, returning the
-// process exit code. The main function is the only caller of os.Exit.
-func Run(args []string, out, errOut io.Writer) int {
-	return run(args, out, errOut, buildInfo{version: version, revision: revision})
+// Run executes the CLI with an explicit context, arguments and writers,
+// returning the process exit code. The context must not be nil; commands
+// receive it through cmd.Context() and cooperate with its cancellation, for
+// example by abandoning downstream work and cleaning up after themselves.
+// The main function is the only caller of os.Exit.
+func Run(ctx context.Context, args []string, out, errOut io.Writer) int {
+	return run(ctx, args, out, errOut, buildInfo{version: version, revision: revision})
 }
 
-func run(args []string, out, errOut io.Writer, info buildInfo) int {
+func run(ctx context.Context, args []string, out, errOut io.Writer, info buildInfo) int {
+	if ctx == nil {
+		if errOut != nil {
+			_, _ = fmt.Fprintf(errOut, "Error: context must not be nil\n")
+		}
+		return 1
+	}
 	if args == nil {
 		args = []string{}
 	}
@@ -25,20 +35,50 @@ func run(args []string, out, errOut io.Writer, info buildInfo) int {
 	cmd.SetErr(errOut)
 	cmd.SetArgs(args)
 
-	err := cmd.Execute()
+	return execute(ctx, cmd, output, errOut)
+}
+
+// execute runs cmd with ctx propagated through Cobra, then maps the outcome
+// to an exit code: success is 0, invalid usage is 2, and every other failure
+// — including context cancellation and deadline expiry — is 1 with a
+// diagnostic on errOut. Cancellation detected after a command returns is
+// never reported as success.
+func execute(ctx context.Context, cmd *cobra.Command, output *writeRecorder, errOut io.Writer) int {
+	if err := ctx.Err(); err != nil {
+		if errOut != nil {
+			_, _ = fmt.Fprintf(errOut, "Error: %v\n", err)
+		}
+		return 1
+	}
+	err := cmd.ExecuteContext(ctx)
 	if err == nil && output.err != nil {
 		err = fmt.Errorf("write command output: %w", output.err)
+	}
+	if err == nil && ctx.Err() != nil {
+		err = ctx.Err()
 	}
 	if err == nil {
 		return 0
 	}
 
-	_, _ = fmt.Fprintf(errOut, "Error: %v\n", err)
+	if errOut != nil {
+		_, _ = fmt.Fprintf(errOut, "Error: %v\n", err)
+	}
 	var usage *usageError
 	if errors.As(err, &usage) {
 		return 2
 	}
 	return 1
+}
+
+// contextErr reports the cancellation state of the context Cobra propagated
+// to a running command, so commands can stop downstream work cooperatively
+// instead of producing output or side effects after cancellation.
+func contextErr(cmd *cobra.Command) error {
+	if ctx := cmd.Context(); ctx != nil {
+		return ctx.Err()
+	}
+	return nil
 }
 
 func newRootCommand(out io.Writer, info buildInfo) *cobra.Command {
@@ -56,6 +96,9 @@ func newRootCommand(out io.Writer, info buildInfo) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := contextErr(cmd); err != nil {
+				return err
+			}
 			if showVersion {
 				return writeVersion(out, cmd.Root().Name(), info)
 			}

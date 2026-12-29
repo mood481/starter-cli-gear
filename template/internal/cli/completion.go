@@ -16,6 +16,9 @@ func newCompletionCommand(out io.Writer) *cobra.Command {
 		Args:      completionArgs,
 		ValidArgs: completionShells,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := contextErr(cmd); err != nil {
+				return err
+			}
 			var err error
 			switch args[0] {
 			case "bash":

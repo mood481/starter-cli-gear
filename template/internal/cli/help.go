@@ -23,7 +23,10 @@ func newHelpCommand(root *cobra.Command) *cobra.Command {
 			}
 			return &usageError{err: fmt.Errorf("unexpected argument %q for %q", rest[0], target.CommandPath())}
 		},
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := contextErr(cmd); err != nil {
+				return err
+			}
 			target, _, err := root.Find(args)
 			if err != nil {
 				return &usageError{err: err}

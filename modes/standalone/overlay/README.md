@@ -35,6 +35,18 @@ Run the built command directly:
 Success exits `0`, invalid usage exits `2`, and execution failures exit `1`;
 diagnostics are written to stderr.
 
+Commands receive a context through Cobra (`cmd.Context()`). `cli.Run`
+requires a non-nil context, and `main` supplies one canceled by SIGINT or
+SIGTERM before passing it to `cli.Run`, so the entry point, cancellation
+cleanup and signal-handling restoration finish before `os.Exit`. New
+commands should cooperate with that context: observe
+`cmd.Context().Done()` or `cmd.Context().Err()`, pass the context to
+downstream work, and clean up their own resources and descendants before
+returning. Cancellation and deadline failures return the context error,
+exit `1` with a diagnostic on stderr, and are never reported as success;
+diagnostics stay out of structured stdout. Do not store the context in a
+struct.
+
 Set the build version and revision with linker flags:
 
 ```bash
@@ -70,8 +82,12 @@ Git tag nor a checkout is required. The build targets are `linux/amd64`,
 `bin/dist/` as `__CLI_NAME__-<os>-<arch>`.
 
 `bin/launch.mjs` selects the current platform and architecture from `bin/dist/`,
-forwards all arguments, streams and the exit status, and reports a clear error
-for any other target. Installed commands need Node.js;
+forwards all arguments and streams, forwards direct SIGINT and SIGTERM to
+the running binary and waits for it, preserves its exit status (including a
+cooperative cancellation exit `1`) or its actual signal termination, and
+reports a clear error for any other target or a spawn failure. The launcher
+does not manage the binary's own descendants or process groups; commands
+remain responsible for work they start. Installed commands need Node.js;
 `go build -o __CLI_NAME__ ./cmd/cli` and the built binary still work without
 Node.js.
 
