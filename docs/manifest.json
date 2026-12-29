@@ -2,9 +2,15 @@
   "schemaVersion": 1,
   "source": {
     "repository": "mood481/dev-standards",
-    "version": "0.5.1"
+    "version": "0.5.2"
   },
   "context": [
+    {
+      "type": "rule",
+      "id": "commits",
+      "path": "docs/rules/commits.md",
+      "integrity": "sha256:f9e6d8cc8ae323a214e76b9767f742811e1b347915ac9105559a670c06a66992"
+    },
     {
       "type": "rule",
       "id": "quality",
